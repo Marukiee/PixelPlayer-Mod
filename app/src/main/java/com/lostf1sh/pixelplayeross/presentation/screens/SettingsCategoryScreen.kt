@@ -90,6 +90,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
@@ -979,6 +980,34 @@ fun SettingsCategoryScreen(
                                         modifier = Modifier.settingHighlight("item_appearance_lyrics_auto_hide_delay", highlightKey)
                                     )
                                 }
+
+                                // Mod: chords with the lyrics: where the chord files are, and their colour.
+                                val chordsViewModel: com.lostf1sh.pixelplayeross.presentation.components.LyricsChordsViewModel =
+                                    androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                                val chordFolder by chordsViewModel.folderLabel.collectAsStateWithLifecycle()
+                                val chordsAllGreen by chordsViewModel.allGreen.collectAsStateWithLifecycle()
+                                val chordFolderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+                                ) { uri -> if (uri != null) chordsViewModel.chooseFolder(uri) }
+                                SettingsItem(
+                                    title = stringResource(R.string.chords_settings_folder_title),
+                                    subtitle = stringResource(
+                                        R.string.chords_settings_folder_subtitle,
+                                        if (com.lostf1sh.pixelplayeross.data.chords.ChordFolder.shared) chordFolder else stringResource(R.string.chords_in_app)
+                                    ),
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_music_note_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { chordFolderPicker.launch(null) },
+                                    modifier = Modifier.settingHighlight("item_appearance_chords_folder", highlightKey)
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.chords_settings_all_green_title),
+                                    subtitle = stringResource(R.string.chords_settings_all_green_subtitle),
+                                    checked = chordsAllGreen,
+                                    onCheckedChange = { chordsViewModel.setAllGreen(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.Palette, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_chords_green", highlightKey)
+                                )
                             }
 
                             SettingsSubsection(

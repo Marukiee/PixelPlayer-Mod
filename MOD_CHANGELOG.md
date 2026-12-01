@@ -1,3 +1,10 @@
+- Akkoorden bij de songtekst: ze staan boven de eigen regels, met transponeren, capo en een greepdiagram als je op een akkoord tikt
+- Dezelfde .cho-bestanden als je andere apps: kies je gedeelde map onder Instellingen › Appearance › Chords folder
+- Akkoorden toevoegen, bewerken, terugzetten uit de geschiedenis en verwijderen onder de drie puntjes
+- Songtekstscherm opnieuw ingedeeld: terug en menu bovenin, Synced, Static en Chords in het menu
+- Intro en tab lichten op als ze aan de beurt zijn; tab staat als notenbalk
+- Songteksten met een komma in de tijden worden ook gelezen
+
 - Mixen op Navidrome: Daily Mix en Your Mix staan als playlists op je server, zodat SpotCopy en PixelPlayer voor Mac dezelfde mix tonen
 - Aanzetten bij de vraag na het inloggen, of onder Instellingen › Afspelen via › Navidrome
 - De updatekaart is ook in donker goed leesbaar

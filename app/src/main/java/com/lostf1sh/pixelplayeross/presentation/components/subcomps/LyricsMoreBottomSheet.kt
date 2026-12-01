@@ -28,6 +28,12 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -42,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -97,7 +104,17 @@ fun LyricsMoreBottomSheet(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
-    onTertiaryColor: Color = MaterialTheme.colorScheme.onTertiary
+    onTertiaryColor: Color = MaterialTheme.colorScheme.onTertiary,
+    hasChords: Boolean = false,
+    hasChordHistory: Boolean = false,
+    lyricsMode: Boolean? = null,
+    hasSyncedLyrics: Boolean = false,
+    onLyricsModeChange: (Boolean) -> Unit = {},
+    chordsOn: Boolean = false,
+    onChordsChange: (Boolean) -> Unit = {},
+    onEditChords: (() -> Unit)? = null,
+    onChordHistory: () -> Unit = {},
+    onRemoveChords: () -> Unit = {}
 ) {
     val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showResetDialog by remember { mutableStateOf(false) }
@@ -122,6 +139,87 @@ fun LyricsMoreBottomSheet(
         ) {
 
             val itemBackgroundColor = contentColor.copy(alpha = 0.08f)
+            // Mod: how the lyrics show, at the top of the menu: synced or static, and the chords on or off.
+            if (lyricsMode != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(itemBackgroundColor)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (lyricsMode != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ToggleSegmentButton(
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                active = lyricsMode,
+                                enabled = hasSyncedLyrics,
+                                activeColor = accentColor,
+                                inactiveColor = containerColor,
+                                activeContentColor = onAccentColor,
+                                inactiveContentColor = contentColor.copy(alpha = 0.78f),
+                                activeCornerRadius = 50.dp,
+                                onClick = { onLyricsModeChange(true) },
+                                text = stringResource(R.string.presentation_batch_g_lyrics_mode_synced),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            ToggleSegmentButton(
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                active = !lyricsMode,
+                                enabled = true,
+                                activeColor = accentColor,
+                                inactiveColor = containerColor,
+                                activeContentColor = onAccentColor,
+                                inactiveContentColor = contentColor.copy(alpha = 0.78f),
+                                activeCornerRadius = 50.dp,
+                                onClick = { onLyricsModeChange(false) },
+                                text = stringResource(R.string.presentation_batch_g_lyrics_mode_static),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    // Without lyrics the chord sheet simply shows, so there is nothing to switch.
+                    if (hasChords && lyricsMode != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .toggleable(value = chordsOn, role = Role.Switch, onValueChange = onChordsChange)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_music_note_24),
+                                contentDescription = null,
+                                tint = contentColor
+                            )
+                            Text(
+                                text = stringResource(R.string.chords_toggle),
+                                color = contentColor,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .padding(start = 12.dp)
+                                    .weight(1f)
+                            )
+                            Switch(
+                                checked = chordsOn,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = onAccentColor,
+                                    checkedTrackColor = accentColor
+                                )
+                            )
+                        }
+                    }
+                }
+            }
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -243,6 +341,55 @@ fun LyricsMoreBottomSheet(
                 )
             }
 
+            // Mod: the song's chords. Without them, add them (or bring back earlier ones); with them, edit, look back or remove.
+            if (onEditChords != null) {
+                val rows = buildList<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> {
+                    if (hasChords) {
+                        add(Triple(R.string.chords_edit, Icons.Rounded.Edit, onEditChords))
+                        add(Triple(R.string.chords_history, Icons.Rounded.History, onChordHistory))
+                        add(Triple(R.string.chords_remove, Icons.Rounded.Delete, onRemoveChords))
+                    } else {
+                        add(Triple(R.string.chords_add, Icons.Rounded.Add, onEditChords))
+                        if (hasChordHistory) add(Triple(R.string.chords_earlier_versions, Icons.Rounded.History, onChordHistory))
+                    }
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+                        text = stringResource(R.string.chords_section),
+                        color = accentColor,
+                        style = MaterialTheme.typography.bodyLargeEmphasized
+                    )
+                    rows.forEachIndexed { index, (label, icon, action) ->
+                        val shape = when {
+                            rows.size == 1 -> RoundedCornerShape(24.dp)
+                            index == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+                            index == rows.lastIndex -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+                            else -> RoundedCornerShape(8.dp)
+                        }
+                        ListItem(
+                            content = { Text(stringResource(label)) },
+                            leadingContent = { Icon(imageVector = icon, contentDescription = null) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(itemBackgroundColor)
+                                .clickable {
+                                    onDismissRequest()
+                                    action()
+                                },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = contentColor,
+                                leadingIconColor = contentColor
+                            )
+                        )
+                    }
+                }
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxWidth()

@@ -26,6 +26,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import com.lostf1sh.pixelplayeross.data.chords.ChordLyrics
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -214,9 +220,39 @@ internal fun SyncedWordFlow(
     highlightStyle: LyricsWordHighlightStyle,
     emphasisEnabled: Boolean,
     lyricsAlignment: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    chords: ClusterChords? = null
 ) {
     val clusterStartTimes = remember(clusters) { clusters.map { it.startTimeMs } }
+    // Mod: with chords, room above each row of words and the chords drawn there over their letter.
+    val measurer = rememberTextMeasurer(cacheSize = 32)
+    val placed = remember(clusters) { arrayOfNulls<Offset>(clusters.size) }
+    val hits = remember { arrayOf<List<Pair<Rect, String>>>(emptyList()) }
+    val clusterStarts = remember(clusters) {
+        var at = 0
+        clusters.map { c -> at.also { at += c.text.length + 1 } }
+    }
+    val chordModifier = if (chords == null || chords.chords.isEmpty()) Modifier else Modifier
+        .chordTaps({ hits[0] }, chords.slop, chords.onChord)
+        .drawWithContent {
+            drawContent()
+            val k = chords.unfold()
+            if (k <= 0f) { hits[0] = emptyList(); return@drawWithContent }
+            val shown = style.copy(fontWeight = fontWeight)
+            val bold = style.copy(fontWeight = FontWeight.Bold)
+            val marks = chords.chords.mapNotNull { c ->
+                val w = clusterStarts.indexOfLast { it <= c.at }.coerceAtLeast(0)
+                val at = placed.getOrNull(w) ?: return@mapNotNull null
+                val text = clusters[w].text
+                val within = (c.at - clusterStarts[w]).coerceAtLeast(0)
+                val layout = measurer.measure(text, shown)
+                // The words sit in the middle of a box as wide as their bold form.
+                val inset = if (reserveBoldWidth) (measurer.measure(text, bold).size.width - layout.size.width) / 2f else 0f
+                val dx = if (within >= text.length) layout.size.width + chords.gap else layout.getHorizontalPosition(within, true)
+                ChordMark(c.chord, at.x + inset + dx, at.y, measurer.measure(c.chord, chords.style))
+            }
+            hits[0] = drawChordMarks(marks, k, chords.roomFull, chords.gap, chords.color())
+        }
     // A word wider than the row (a whole CJK line has no spaces) wraps inside its own text.
     val textAlign = when (lyricsAlignment) {
         "center" -> TextAlign.Center
@@ -230,7 +266,7 @@ internal fun SyncedWordFlow(
     }
 
     FlowRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(chordModifier),
         horizontalArrangement = when (lyricsAlignment) {
             "center" -> Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
             "right" -> Arrangement.spacedBy(3.dp, Alignment.End)
@@ -245,6 +281,12 @@ internal fun SyncedWordFlow(
                 else -> LyricWordPhase.Active
             }
             key(index) {
+                Box(
+                    // Where the word's box starts (its room included), so the chords go in the room above the word.
+                    modifier = if (chords == null || chords.chords.isEmpty()) Modifier else Modifier
+                        .onPlaced { placed[index] = it.positionInParent() }
+                        .chordRoom { chords.roomFull * chords.unfold() }
+                ) {
                 LyricWordCluster(
                     cluster = cluster,
                     phase = phase,
@@ -260,6 +302,7 @@ internal fun SyncedWordFlow(
                     emphasisEnabled = emphasisEnabled,
                     textAlign = textAlign
                 )
+                }
             }
         }
     }
@@ -511,3 +554,15 @@ private inline fun DrawScope.clipBetween(left: Float, right: Float, block: DrawS
         block = block
     )
 }
+
+/** Mod: the chords of a line of timed words, and how to draw them over the words. */
+internal class ClusterChords(
+    val chords: List<ChordLyrics.Placed>,
+    val unfold: () -> Float,
+    val roomFull: Float,
+    val gap: Float,
+    val slop: Float,
+    val style: TextStyle,
+    val color: () -> Color,
+    val onChord: (String) -> Unit,
+)

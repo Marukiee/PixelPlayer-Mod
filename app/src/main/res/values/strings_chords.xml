@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: chords with the lyrics -->
+    <string name="chords_toggle">Chords</string>
+    <string name="chords_transpose">Transpose</string>
+    <string name="chords_capo">Capo</string>
+    <string name="chords_no_capo">No capo</string>
+    <string name="chords_no_diagram">No diagram for this chord</string>
+    <string name="chords_previous_shape">Previous shape</string>
+    <string name="chords_next_shape">Next shape</string>
+    <string name="chords_shape_of">%1$d of %2$d</string>
+    <string name="chords_section">Chords</string>
+    <string name="chords_add">Add chords</string>
+    <string name="chords_edit">Edit chords</string>
+    <string name="chords_history">Chord history</string>
+    <string name="chords_remove">Remove chords</string>
+    <string name="chords_removed">Chords removed, still in Chord history</string>
+    <string name="chords_save">Save</string>
+    <string name="chords_paste_hint">Paste the chords from Ultimate Guitar</string>
+    <string name="chords_paste_placeholder">Copy the chords on the song\'s page and paste them here</string>
+    <string name="chords_earlier_versions">Earlier versions</string>
+    <string name="chords_preview">Preview</string>
+    <string name="chords_follows">Follows the lyrics: %1$d of %2$d lines</string>
+    <string name="chords_follows_little">Only %1$d of %2$d lines in the lyrics: the sheet shows on its own</string>
+    <string name="chords_no_synced">No synced lyrics: the sheet shows on its own</string>
+    <plurals name="chords_count">
+        <item quantity="one">%d chord</item>
+        <item quantity="other">%d chords</item>
+    </plurals>
+    <string name="chords_capo_at">capo %d</string>
+    <string name="chords_key">key %s</string>
+    <string name="chords_restore">Restore</string>
+    <plurals name="chords_older_versions">
+        <item quantity="one">%d older version</item>
+        <item quantity="other">%d older versions</item>
+    </plurals>
+    <string name="chords_history_note">Every save keeps the version before it, also on your other devices.</string>
+    <string name="chords_close">Close</string>
+    <string name="chords_back">Back</string>
+    <string name="chords_today">Today</string>
+    <string name="chords_yesterday">Yesterday</string>
+    <string name="chords_changed_elsewhere">Changed on another device: both kept</string>
+    <string name="chords_restored">Chords restored</string>
+    <string name="chords_settings_folder_title">Chords folder</string>
+    <string name="chords_settings_folder_subtitle">%s · pick a folder you share with your other devices</string>
+    <string name="chords_in_app">In the app</string>
+    <string name="chords_settings_all_green_title">All chords green</string>
+    <string name="chords_settings_all_green_subtitle">Off: chords in the words\' colour, green on the line playing now</string>
+    <string name="chords_lower">Lower</string>
+    <string name="chords_raise">Raise</string>
+</resources>

@@ -213,6 +213,9 @@ class MainActivity : ComponentActivity() {
     lateinit var sonosController: com.lostf1sh.pixelplayeross.data.sonos.SonosController
     @Inject
     lateinit var remotePlayerSettings: com.lostf1sh.pixelplayeross.data.remote.RemotePlayerSettings
+    // Mod: made at start, so the chords folder is read before the lyrics ask for it.
+    @Inject
+    lateinit var chordRepository: com.lostf1sh.pixelplayeross.data.chords.ChordRepository
     private var sonosVolumeKeys = true
 
     // Mod: while playing on Sonos the phone itself is muted, so the volume keys go to the speakers.
@@ -1354,6 +1357,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Mod: chord files another device brought in (through Syncthing) show up on coming back to the app.
+        chordRepository.reload()
     }
 
     // configChanges keeps this activity alive across fold/unfold, so re-check the phone lock here.

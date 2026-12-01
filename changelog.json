@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.8.0-mod.43",
+    "en": {
+      "new": [
+        "Chords above the lyrics",
+        "Lyrics page with menu at top",
+        "Tab shown as a staff"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Akkoorden boven de songtekst",
+        "Songtekstpagina met menu bovenin",
+        "Tab als notenbalk"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.42",
     "en": {
       "new": [

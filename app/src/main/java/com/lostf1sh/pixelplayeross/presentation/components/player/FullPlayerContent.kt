@@ -384,6 +384,9 @@ fun FullPlayerContent(
 
 
 
+    // Mod: a song without lyrics but with chords opens the lyrics page, where its chord sheet shows.
+    val chordsViewModel: com.lostf1sh.pixelplayeross.presentation.components.LyricsChordsViewModel =
+        androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val onLyricsClick = {
         if (isFoldableTwoPane) {
             foldableRightPane = if (foldableRightPane == FoldableRightPane.LYRICS) {
@@ -393,7 +396,7 @@ fun FullPlayerContent(
             }
         } else {
             val lyrics = lyricsProvider()
-            if (lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()) {
+            if (lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty() && !chordsViewModel.hasChords(song)) {
                 showFetchLyricsDialog = true
             } else {
                 showLyricsSheet = true

@@ -8,6 +8,22 @@ import org.junit.Test
 
 class LyricsUtilsTest {
 
+    // Mod: some lyrics write the hundredths after a comma, as the companion app reads them too.
+    @Test
+    fun parseLyrics_readsCommaInTimes() {
+        val lyrics = LyricsUtils.parseLyrics("[00:01,30]Paper boats\n[00:05.34]Neon fading\n[01:02:50]Slow down")
+        val lines = requireNotNull(lyrics.synced)
+        assertEquals(listOf(1_300, 5_340, 62_500), lines.map { it.time })
+        assertEquals("Paper boats", lines[0].line)
+    }
+
+    @Test
+    fun parseLyrics_readsCommaInWordTimes() {
+        val lyrics = LyricsUtils.parseLyrics("[00:04,00]<00:04,00>Night <00:04,60>Signal")
+        val words = requireNotNull(lyrics.synced?.first()?.words)
+        assertEquals(listOf(4_000, 4_600), words.map { it.time })
+    }
+
     @Test
     fun parseLyrics_handlesBomAtStartOfSyncedLine() {
         val lrc = "\uFEFF[00:03.80]Time is standing still\n[00:09.86]Tracing my body"

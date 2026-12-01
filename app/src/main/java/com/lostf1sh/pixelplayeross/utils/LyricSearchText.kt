@@ -5,7 +5,7 @@ import java.text.Normalizer
 private val APOSTROPHE = Regex("['’ʼ]")
 private val NON_LYRIC_WORD_CHARACTERS = Regex("""[^\p{L}\p{M}\p{N}]+""")
 private val LYRIC_TIMINGS = Regex(
-    """\[\d+:\d{2}(?:[.:]\d{1,3})?]|<\d+:\d{2}(?:[.:]\d{1,3})?>|\[\d+,\d+]|<\d+,\d+,\d+>"""
+    """\[\d+:\d{2}(?:[.:,]\d{1,3})?]|<\d+:\d{2}(?:[.:,]\d{1,3})?>|\[\d+,\d+]|<\d+,\d+,\d+>"""
 )
 private val LYRIC_METADATA_LINE = Regex("""^\[(?!bg:|tr:)[a-z]+:.*]$""", RegexOption.IGNORE_CASE)
 private val LYRIC_VOICE_PREFIX = Regex("""^(?:v\d{1,4}\s*:|\[(?:bg|tr):)\s*""", RegexOption.IGNORE_CASE)

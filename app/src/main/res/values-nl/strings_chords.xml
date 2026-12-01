@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: akkoorden bij de songtekst -->
+    <string name="chords_toggle">Akkoorden</string>
+    <string name="chords_transpose">Transponeren</string>
+    <string name="chords_capo">Capo</string>
+    <string name="chords_no_capo">Geen capo</string>
+    <string name="chords_no_diagram">Geen diagram voor dit akkoord</string>
+    <string name="chords_previous_shape">Vorige greep</string>
+    <string name="chords_next_shape">Volgende greep</string>
+    <string name="chords_shape_of">%1$d van %2$d</string>
+    <string name="chords_section">Akkoorden</string>
+    <string name="chords_add">Akkoorden toevoegen</string>
+    <string name="chords_edit">Akkoorden bewerken</string>
+    <string name="chords_history">Akkoordgeschiedenis</string>
+    <string name="chords_remove">Akkoorden verwijderen</string>
+    <string name="chords_removed">Akkoorden verwijderd, ze staan nog in de geschiedenis</string>
+    <string name="chords_save">Opslaan</string>
+    <string name="chords_paste_hint">Plak de akkoorden van Ultimate Guitar</string>
+    <string name="chords_paste_placeholder">Kopieer de akkoorden op de pagina van het nummer en plak ze hier</string>
+    <string name="chords_earlier_versions">Eerdere versies</string>
+    <string name="chords_preview">Voorbeeld</string>
+    <string name="chords_follows">Volgt de songtekst: %1$d van %2$d regels</string>
+    <string name="chords_follows_little">Maar %1$d van %2$d regels in de songtekst: het blad staat los</string>
+    <string name="chords_no_synced">Geen gesynchroniseerde songtekst: het blad staat los</string>
+    <plurals name="chords_count">
+        <item quantity="one">%d akkoord</item>
+        <item quantity="other">%d akkoorden</item>
+    </plurals>
+    <string name="chords_capo_at">capo %d</string>
+    <string name="chords_key">toonsoort %s</string>
+    <string name="chords_restore">Terugzetten</string>
+    <plurals name="chords_older_versions">
+        <item quantity="one">%d oudere versie</item>
+        <item quantity="other">%d oudere versies</item>
+    </plurals>
+    <string name="chords_history_note">Bij elke keer opslaan blijft de vorige versie bewaard, ook op je andere apparaten.</string>
+    <string name="chords_close">Sluiten</string>
+    <string name="chords_back">Terug</string>
+    <string name="chords_today">Vandaag</string>
+    <string name="chords_yesterday">Gisteren</string>
+    <string name="chords_changed_elsewhere">Op een ander apparaat gewijzigd: allebei bewaard</string>
+    <string name="chords_restored">Akkoorden teruggezet</string>
+    <string name="chords_settings_folder_title">Akkoordenmap</string>
+    <string name="chords_settings_folder_subtitle">%s · kies een map die je deelt met je andere apparaten</string>
+    <string name="chords_in_app">In de app</string>
+    <string name="chords_settings_all_green_title">Alle akkoorden groen</string>
+    <string name="chords_settings_all_green_subtitle">Uit: akkoorden in de kleur van de tekst, groen op de regel die speelt</string>
+    <string name="chords_lower">Lager</string>
+    <string name="chords_raise">Hoger</string>
+</resources>

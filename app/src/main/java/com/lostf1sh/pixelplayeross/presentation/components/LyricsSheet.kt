@@ -102,6 +102,19 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.key
+import com.lostf1sh.pixelplayeross.data.chords.Line as ChordLyricLine
+import com.lostf1sh.pixelplayeross.data.chords.Words as ChordWords
+import com.lostf1sh.pixelplayeross.data.chords.ChordTimeline
+import com.lostf1sh.pixelplayeross.data.chords.ChordKind
+import androidx.compose.ui.graphics.luminance
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.lostf1sh.pixelplayeross.data.chords.ChordLyrics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -327,6 +340,60 @@ fun LyricsSheet(
     val lyrics by remember(stablePlayerState) { derivedStateOf { stablePlayerState.lyrics } }
     val isPlaying by remember(stablePlayerState) { derivedStateOf { stablePlayerState.isPlaying } }
     val currentSong by remember(stablePlayerState) { derivedStateOf { stablePlayerState.currentSong } }
+
+    // Mod: chords with the lyrics, from the chords folder; the folder is read again each time the lyrics open.
+    val chordsViewModel: LyricsChordsViewModel = hiltViewModel()
+    val chordsOn by chordsViewModel.on.collectAsStateWithLifecycle()
+    val chordsAllGreen by chordsViewModel.allGreen.collectAsStateWithLifecycle()
+    val chordEntries by chordsViewModel.entries.collectAsStateWithLifecycle()
+    val chordSettings by chordsViewModel.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { chordsViewModel.reload() }
+    val chordSheet = remember(currentSong, chordEntries, chordSettings) { currentSong?.let(chordsViewModel::shapes) }
+    // Without lyrics there is nothing to switch between: the chord sheet simply shows.
+    val lyricsMissing = !isLoadingLyrics && lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()
+    val chordsShown = chordSheet != null && (chordsOn || lyricsMissing)
+    val chordUnfold = animateFloatAsState(
+        targetValue = if (chordsShown) 1f else 0f,
+        animationSpec = tween(durationMillis = if (chordsShown) 520 else 380, easing = FastOutSlowInEasing),
+        label = "chordUnfold"
+    )
+    val chordWordsOfLyrics = remember(lyrics) {
+        lyrics?.synced?.let { lines ->
+            ChordWords(
+                lines.map { ChordLyricLine(it.time.toLong(), chordLineText(buildLyricClusters(it.words), sanitizeLyricLineText(it.line))) },
+                synced = true
+            )
+        }
+    }
+    val chordTimeline = remember(chordSheet, chordWordsOfLyrics, currentSong?.duration) {
+        chordSheet?.let { ChordTimeline.make(it, chordWordsOfLyrics, currentSong?.duration) }
+    }
+    val chordLyrics = remember(chordTimeline, chordWordsOfLyrics) {
+        if (chordTimeline?.synced == true && chordWordsOfLyrics != null) ChordLyrics.make(chordTimeline, chordWordsOfLyrics) else null
+    }
+    var chordCard by remember { mutableStateOf<String?>(null) }
+    var chordEditor by remember { mutableStateOf<Pair<Song, String>?>(null) }
+    var chordHistoryFor by remember { mutableStateOf<Song?>(null) }
+    val chordContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        chordsViewModel.messages.collect { message ->
+            val text = when (message) {
+                com.lostf1sh.pixelplayeross.data.chords.ChordRepository.Message.CHANGED_ELSEWHERE -> R.string.chords_changed_elsewhere
+                com.lostf1sh.pixelplayeross.data.chords.ChordRepository.Message.RESTORED -> R.string.chords_restored
+            }
+            android.widget.Toast.makeText(chordContext, chordContext.getString(text), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Green on the line playing now, readable on a dark and a light page.
+    val chordPlayingColor = if (containerColor.luminance() < 0.5f) Color(0xFF7BD88F) else Color(0xFF1B7A35)
+    val chordSpec = remember(chordPlayingColor, chordsAllGreen) {
+        LyricChordsSpec(
+            unfold = { chordUnfold.value },
+            playingColor = chordPlayingColor,
+            allGreen = chordsAllGreen,
+            onChord = { chordCard = it }
+        )
+    }
 
     val hasTranslatedLyrics = remember(lyrics) {
         lyrics?.synced?.any { !it.translation.isNullOrBlank() } == true
@@ -572,8 +639,9 @@ fun LyricsSheet(
         immersiveMode = false
     }
 
-    LaunchedEffect(currentSong, lyrics, isLoadingLyrics) {
-        if (currentSong != null && lyrics == null && !isLoadingLyrics) {
+    // Mod: a song with chords shows its sheet instead of asking to look the lyrics up.
+    LaunchedEffect(currentSong, lyrics, isLoadingLyrics, chordSheet != null) {
+        if (currentSong != null && lyrics == null && !isLoadingLyrics && chordSheet == null) {
             if (!wasResetTriggered) {
                 showFetchLyricsDialog = true
             }
@@ -598,7 +666,7 @@ fun LyricsSheet(
                 onDismiss = {
                     showFetchLyricsDialog = false
                     onDismissLyricsSearch()
-                    if (lyrics == null && !isLoadingLyrics) {
+                    if (lyrics == null && !isLoadingLyrics && chordSheet == null) {
                         onBackClick()
                     }
                 },
@@ -763,44 +831,109 @@ fun LyricsSheet(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                AnimatedContent(
-                    targetState = currentSong,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(300)) + 
-                         scaleIn(initialScale = 0.9f, animationSpec = tween(300)))
-                        .togetherWith(fadeOut(animationSpec = tween(300)))
-                    },
+                // Mod: back at the top left (it used to be in the bottom bar), and the song's title and artist in the
+                // middle, as in the companion app. One row, so both stand on one line; a tap here does not reach (and
+                // seek to) the lyric line underneath.
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .zIndex(2f)
-                        .wrapContentWidth(),
-                    label = "headerAnimation"
-                ) { song ->
-                    LyricsTrackInfo(
-                        song = song,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(
-                                top = 4.dp, bottom = 24.dp, start = 18.dp, end = 18.dp
-                            )
-                            .background(
-                                color = backgroundColor,
-                                shape = CircleShape
-                            )
-                            // Claim taps so they do not reach (and seek to) the lyric line underneath.
-                            .pointerInput(Unit) {
-                                detectTapGestures { resetImmersiveTimer() }
-                            }
-                            .wrapContentWidth()
-                            .animateContentSize(),
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 9.dp)
+                        .height(56.dp)
+                        .pointerInput(Unit) { detectTapGestures { resetImmersiveTimer() } },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LyricsBackButton(
+                        onClick = onBackClick,
                         backgroundColor = backgroundColor,
                         contentColor = onBackgroundColor,
-                        isPlaying = isPlaying
+                        backProgressProvider = { backProgressProvider.value.coerceAtMost(1f) }
+                    )
+                    AnimatedContent(
+                        targetState = currentSong,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(300)) +
+                             scaleIn(initialScale = 0.9f, animationSpec = tween(300)))
+                            .togetherWith(fadeOut(animationSpec = tween(300)))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                        label = "headerAnimation"
+                    ) { song ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = song?.title.orEmpty(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = song?.displayArtist.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentColor.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    // Mod: the options at the top right, as in the companion app; the lyrics mode and the chords are in there.
+                    LyricsOptionsButton(
+                        onClick = { showMoreSheet = true },
+                        backgroundColor = backgroundColor,
+                        contentColor = onBackgroundColor
                     )
                 }
 
+                // Mod: transpose and capo as two pills under the song, while the chords show.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = chordsShown,
+                    enter = fadeIn(tween(260, delayMillis = 60)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .zIndex(2f)
+                        .padding(top = 78.dp, start = 18.dp)
+                ) {
+                    val song = currentSong
+                    if (song != null) key(chordSettings) {
+                        ChordPills(
+                            shift = chordsViewModel.shift(song),
+                            capo = chordsViewModel.capo(song),
+                            onShift = { chordsViewModel.setShift(song, it) },
+                            onCapo = { chordsViewModel.setCapo(song, it) },
+                            containerColor = backgroundColor,
+                            contentColor = onBackgroundColor,
+                            modifier = Modifier.pointerInput(Unit) { detectTapGestures { resetImmersiveTimer() } }
+                        )
+                    }
+                }
+
                 when (showSyncedLyrics) {
-                    null -> {
+                    null -> if (chordsShown && chordSheet != null && !isLoadingLyrics) {
+                        // Mod: no lyrics, but chords: the chord sheet on its own.
+                        ChordSheetList(
+                            timeline = ChordTimeline.untimed(chordSheet),
+                            positionProvider = { 0L },
+                            lyricStyle = sizedLyricsTextStyle,
+                            textColor = contentColor,
+                            dimColor = contentColor.copy(alpha = 0.45f),
+                            playingColor = chordPlayingColor,
+                            allGreen = chordsAllGreen,
+                            onChord = { chordCard = it },
+                            onSeek = {},
+                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 156.dp, bottom = 24.dp)
+                        )
+                    } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 110.dp, bottom = 24.dp, start = 24.dp, end = 24.dp)
@@ -833,13 +966,31 @@ fun LyricsSheet(
                     }
 
                     true -> {
-                        lyrics?.synced?.let { synced ->
+                        if (chordsShown && chordLyrics == null && chordTimeline != null) {
+                            // Mod: a sheet that doesn't follow these lyrics is shown on its own. The position is read as
+                            // state only inside the provider, so the row played now follows without composing again.
+                            val chordPosition = playbackPositionFlow.collectAsStateWithLifecycle()
+                            ChordSheetList(
+                                timeline = chordTimeline,
+                                positionProvider = { (chordPosition.value + lyricsSyncOffset).coerceAtLeast(0L) },
+                                lyricStyle = scaledTextStyle,
+                                textColor = lyricHighlightColor,
+                                dimColor = contentColor.copy(alpha = 0.45f),
+                                playingColor = chordPlayingColor,
+                                allGreen = chordsAllGreen,
+                                onChord = { chordCard = it },
+                                onSeek = { ms -> onSeekTo(resolveSeekPositionMs(lineTimeMs = ms, lyricsSyncOffsetMs = lyricsSyncOffset)) },
+                                contentPadding = PaddingValues(top = 156.dp, bottom = 100.dp),
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        } else lyrics?.synced?.let { synced ->
                             val syncedLines = remember(synced) { synced.toImmutableList() }
                             SyncedLyricsList(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 24.dp),
-                                contentPadding = PaddingValues(top = 130.dp, bottom = 100.dp),
+                                // Mod: with the chord pills under the title, the first lines start below them.
+                                contentPadding = PaddingValues(top = if (chordsShown) 156.dp else 130.dp, bottom = 100.dp),
                                 lines = syncedLines,
                                 listState = syncedListState,
                                 playbackPositionFlow = playbackPositionFlow,
@@ -882,6 +1033,8 @@ fun LyricsSheet(
                                 wordHighlightStyle = lyricsWordHighlightStyle,
                                 duetLayoutEnabled = lyricsDuetLayoutEnabled,
                                 showBackgroundVocals = showLyricsBackgroundVocals,
+                                chordLyrics = chordLyrics,
+                                chordSpec = if (chordLyrics != null) chordSpec else null,
                                 footer = {
                                     if (lyrics?.areFromRemote == true) {
                                         item(key = "provider_text") {
@@ -902,7 +1055,21 @@ fun LyricsSheet(
                     }
 
                     false -> {
-                        lyrics?.plain?.let { plain ->
+                        if (chordsShown && chordSheet != null) {
+                            // Mod: lyrics that aren't synced: the chord sheet on its own, as written.
+                            ChordSheetList(
+                                timeline = ChordTimeline.untimed(chordSheet),
+                                positionProvider = { 0L },
+                                lyricStyle = sizedLyricsTextStyle,
+                                textColor = contentColor,
+                                dimColor = contentColor.copy(alpha = 0.45f),
+                                playingColor = chordPlayingColor,
+                                allGreen = chordsAllGreen,
+                                onChord = { chordCard = it },
+                                onSeek = {},
+                                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 156.dp, bottom = 24.dp)
+                            )
+                        } else lyrics?.plain?.let { plain ->
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = staticListState,
@@ -940,14 +1107,23 @@ fun LyricsSheet(
                     }
                 }
                 
+                // Mod: solid behind the song's title (and the chord pills), fading out below them, so lines that scroll
+                // up don't run through the text.
+                val topFade by animateDpAsState(
+                    targetValue = if (chordsShown) 150.dp else 130.dp,
+                    animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+                    label = "lyricsTopFade"
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(130.dp)
+                        .height(topFade)
                         .align(Alignment.TopCenter)
                         .background(
                             brush = Brush.verticalGradient(
-                                colors = listOf(containerColor, Color.Transparent)
+                                0f to containerColor,
+                                (if (chordsShown) 0.72f else 0.5f) to containerColor,
+                                1f to Color.Transparent
                             )
                         )
                 )
@@ -1065,24 +1241,44 @@ fun LyricsSheet(
                     )
                 }
                 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LyricsFloatingToolbar(
-                    modifier = Modifier.padding(horizontal = 0.dp),
-                    showSyncedLyrics = showSyncedLyrics,
-                    hasSyncedLyrics = hasSyncedLyrics,
-                    onShowSyncedLyricsChange = { showSyncedLyrics = it },
-                    onNavigateBack = {
-                        onBackClick()
-                    },
-                    onMoreClick = { showMoreSheet = true },
-                    backgroundColor = backgroundColor,
-                    onBackgroundColor = onBackgroundColor,
-                    accentColor = accentColor,
-                    onAccentColor = onAccentColor,
-                    backProgressProvider = { backProgressProvider.value.coerceAtMost(1f) },
-                )
              }
+            }
+        }
+
+        chordEditor?.let { (song, text) ->
+            MaterialTheme(colorScheme = colorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                ChordEditorPage(
+                    song = song,
+                    startText = text,
+                    isNew = text.isEmpty(),
+                    lyricsWords = chordWordsOfLyrics,
+                    hasHistory = { chordsViewModel.versions(song).isNotEmpty() },
+                    onShowHistory = { chordHistoryFor = song },
+                    onSave = { sheet -> chordsViewModel.save(song, sheet) },
+                    onClose = { chordEditor = null }
+                )
+            }
+        }
+        chordHistoryFor?.let { song ->
+            MaterialTheme(colorScheme = colorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                ChordHistoryPage(
+                    song = song,
+                    loadVersions = { chordsViewModel.versions(song) },
+                    readVersion = { chordsViewModel.read(it.ref) },
+                    onRestore = { chordsViewModel.restore(song, it) },
+                    onClose = { chordHistoryFor = null }
+                )
+            }
+        }
+
+        chordCard?.let { name ->
+            MaterialTheme(colorScheme = colorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                key(chordSettings) { ChordCardSheet(
+                    name = name,
+                    variant = chordsViewModel.variant(name),
+                    onVariant = { chordsViewModel.setVariant(name, it) },
+                    onDismiss = { chordCard = null }
+                ) }
             }
         }
 
@@ -1092,7 +1288,25 @@ fun LyricsSheet(
                 typography = MaterialTheme.typography,
                 shapes = MaterialTheme.shapes
             ) {
+                val chordSong = currentSong
+                val chordHistoryKnown by produceState(false, chordSong?.id, chordEntries) {
+                    value = chordSong != null && chordSheet == null &&
+                        withContext(Dispatchers.IO) { chordsViewModel.versions(chordSong).isNotEmpty() }
+                }
                 LyricsMoreBottomSheet(
+                    lyricsMode = showSyncedLyrics,
+                    hasSyncedLyrics = hasSyncedLyrics,
+                    onLyricsModeChange = { showSyncedLyrics = it },
+                    chordsOn = chordsOn,
+                    onChordsChange = { chordsViewModel.setOn(it) },
+                    hasChords = chordSheet != null,
+                    hasChordHistory = chordHistoryKnown,
+                    onEditChords = chordSong?.let { song -> { chordEditor = song to chordsViewModel.editText(song) } },
+                    onChordHistory = { chordHistoryFor = chordSong },
+                    onRemoveChords = {
+                        chordSong?.let(chordsViewModel::remove)
+                        android.widget.Toast.makeText(chordContext, chordContext.getString(R.string.chords_removed), android.widget.Toast.LENGTH_SHORT).show()
+                    },
                     onDismissRequest = { showMoreSheet = false },
                     sheetState = moreSheetState,
                     lyrics = lyrics,
@@ -1304,6 +1518,8 @@ fun SyncedLyricsList(
     showBackgroundVocals: Boolean = true,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    chordLyrics: ChordLyrics? = null,
+    chordSpec: LyricChordsSpec? = null,
     footer: LazyListScope.() -> Unit = {}
 ) {
     val density = LocalDensity.current
@@ -1337,6 +1553,19 @@ fun SyncedLyricsList(
             resolveLitLines(lines = lines, lineEndTimesMs = lineEndTimesMs, position = positionProvider())
         }
     }
+    // Mod: an intro, a line of only chords or tab lights up in its turn (the time the sheet's timing gave it).
+    val timedExtras = remember(chordLyrics) {
+        chordLyrics?.lines?.flatMap { l -> (l.before + l.after).mapNotNull { e -> e.ms?.takeIf { e.kind != ChordKind.Section && e.kind != ChordKind.Blank } } }
+            ?.distinct()?.sorted().orEmpty()
+    }
+    val extraNowMs by remember(timedExtras, lines, positionProvider) {
+        derivedStateOf {
+            if (timedExtras.isEmpty()) return@derivedStateOf null
+            val t = positionProvider()
+            val since = lines.lastOrNull { it.time <= t && it.line.isNotBlank() }?.time?.toLong() ?: Long.MIN_VALUE
+            timedExtras.lastOrNull { it <= t && it > since }
+        }
+    }
     val linesHaveMultipleVoices = remember(lines) { hasMultipleVoices(lines) }
     val useDuetLayout = duetLayoutEnabled && linesHaveMultipleVoices
     // Reduced motion keeps the highlight a plain per-syllable switch.
@@ -1364,6 +1593,22 @@ fun SyncedLyricsList(
             }
         )
         val flingBehavior = rememberSnapperFlingBehavior(layoutInfo = snapperLayoutInfo)
+
+        // Mod: while the chords open or close, the line being sung stays where the list holds it, instead of sliding
+        // down as the rooms above it grow.
+        if (chordSpec != null) {
+            val heldLine by rememberUpdatedState(currentLineIndex)
+            LaunchedEffect(chordSpec, lines) {
+                var moving = false
+                snapshotFlow { chordSpec.unfold() }.collect { k ->
+                    val opening = k > 0f && k < 1f
+                    if ((opening || moving) && heldLine in lines.indices && hasAlignedInitialLine) {
+                        snapToSnapIndex(listState = listState, layoutInfo = snapperLayoutInfo, targetIndex = heldLine)
+                    }
+                    moving = opening
+                }
+            }
+        }
 
         LaunchedEffect(currentLineIndex, lines.size, metrics, isPreviewSeeking) {
             if (lines.isEmpty()) return@LaunchedEffect
@@ -1466,6 +1711,23 @@ fun SyncedLyricsList(
                         }
                     } else Modifier
 
+                    // Mod: the sheet's rows the lyrics don't have open around the line with the chords.
+                    val lineChords = if (chordSpec != null) chordLyrics?.get(index) else null
+                    val extraText = LocalContentColor.current.copy(alpha = 0.45f)
+                    val extraChord = if (chordSpec?.allGreen == true) chordSpec.playingColor.copy(alpha = 0.75f) else extraText
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    val extraAlign = when (resolveLineAlignment(voice = line.voice, userAlignment = lyricsAlignment, duetLayout = useDuetLayout)) {
+                        "center" -> Alignment.CenterHorizontally
+                        "right" -> Alignment.End
+                        else -> Alignment.Start
+                    }
+                    lineChords?.before?.forEach { extra ->
+                        val now = extra.ms != null && extra.ms == extraNowMs
+                        ChordExtraRow(
+                            extra.line, if (now) accentColor else extraText, if (now) chordSpec!!.playingColor else extraChord,
+                            textStyle, chordSpec!!.unfold, chordSpec.onChord, align = extraAlign
+                        )
+                    }
                     // A line that only holds backing vocals (after an instrumental marker, or a TTML
                     // paragraph sung entirely in the background) shows them instead of the bubbles.
                     if (line.line.isNotBlank() || showsBackgroundOnly) {
@@ -1498,6 +1760,8 @@ fun SyncedLyricsList(
                                 null
                             },
                             onLongClickLabel = lineLongClickLabel,
+                            chords = lineChords?.chords.orEmpty(),
+                            chordSpec = chordSpec,
                             onClick = { onLineClick(line) }
                         )
                     } else {
@@ -1510,6 +1774,14 @@ fun SyncedLyricsList(
                                 .fillMaxWidth()
                                 .padding(vertical = 8.dp)
                         )
+                    }
+                    lineChords?.after?.forEach { extra ->
+                        val now = extra.ms != null && extra.ms == extraNowMs
+                        ChordExtraRow(
+                            extra.line, if (now) accentColor else extraText, if (now) chordSpec!!.playingColor else extraChord,
+                            textStyle, chordSpec!!.unfold, chordSpec.onChord, align = extraAlign
+                        )
+                    }
                     }
                 }
                 footer()
@@ -1539,6 +1811,8 @@ fun LyricLineRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    chords: List<ChordLyrics.Placed> = emptyList(),
+    chordSpec: LyricChordsSpec? = null,
     onClick: () -> Unit
 ) {
     val sanitizedLine = remember(line.line) { sanitizeLyricLineText(line.line) }
@@ -1568,6 +1842,23 @@ fun LyricLineRow(
         ),
         label = "lineColor"
     )
+    // Mod: chords over the words, in the words' colour and green on the line playing now (or all green).
+    val hasChords = chordSpec != null && chords.isNotEmpty()
+    val chordColor by animateColorAsState(
+        targetValue = when {
+            chordSpec == null -> Color.Transparent
+            isCurrentLine -> chordSpec.playingColor
+            chordSpec.allGreen -> chordSpec.playingColor.copy(alpha = chordSpec.playingColor.alpha * 0.75f)
+            else -> unhighlightedColor
+        },
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "chordColor"
+    )
+    val chordDensity = LocalDensity.current
+    val chordStyle = remember(style) { chordOverStyle(style) }
+    val chordRoomFull = remember(style, chordDensity) { with(chordDensity) { chordRoomSp(style).sp.toPx() } }
+    val chordGap = with(chordDensity) { 6.dp.toPx() }
+    val chordSlop = with(chordDensity) { ChordTapSlop.toPx() }
 
     val targetScale = if (decorativeMotionEnabled) when (focusDistance) {
         0 -> if (immersiveMode) 1.02f else 1.07f; 1 -> 0.97f; else -> 0.92f
@@ -1703,23 +1994,54 @@ fun LyricLineRow(
                 unhighlightedColor = unsungWordColor,
                 highlightStyle = wordHighlightStyle,
                 emphasisEnabled = decorativeMotionEnabled,
-                lyricsAlignment = lyricsAlignment
+                lyricsAlignment = lyricsAlignment,
+                chords = if (hasChords) ClusterChords(
+                    chords = chords,
+                    unfold = chordSpec!!.unfold,
+                    roomFull = chordRoomFull,
+                    gap = chordGap,
+                    slop = chordSlop,
+                    style = chordStyle,
+                    color = { chordColor },
+                    onChord = chordSpec.onChord
+                ) else null
             )
         } else if (sanitizedLine.isNotBlank()) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = boxAlignment) {
+            // Mod: with chords, each row of text gets room above it (opening with the chords) and the chords stand there.
+            val k = if (hasChords) chordSpec!!.unfold() else 0f
+            val lineStyle = if (hasChords) style.copy(
+                lineHeight = (style.lineHeight.value + chordRoomSp(style) * k).sp,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None)
+            ) else style
+            val chordMeasurer = rememberTextMeasurer(cacheSize = 16)
+            val textLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+            val chordHits = remember { arrayOf<List<Pair<Rect, String>>>(emptyList()) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (hasChords) Modifier.chordTaps({ chordHits[0] }, chordSlop, chordSpec!!.onChord) else Modifier),
+                contentAlignment = boxAlignment
+            ) {
                 Text(
                     text = sanitizedLine,
-                    style = style,
+                    style = lineStyle,
                     color = Color.Transparent,
                     fontWeight = FontWeight.Bold,
                     textAlign = textAlign
                 )
                 Text(
                     text = sanitizedLine,
-                    style = style,
+                    style = lineStyle,
                     color = lineColor,
                     fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = textAlign
+                    textAlign = textAlign,
+                    onTextLayout = { textLayout[0] = it },
+                    modifier = if (hasChords) Modifier.drawWithContent {
+                        drawContent()
+                        val layout = textLayout[0] ?: return@drawWithContent
+                        val marks = chordMarksFor(layout, chords, chordMeasurer, chordStyle, chordGap)
+                        chordHits[0] = drawChordMarks(marks, chordSpec!!.unfold(), chordRoomFull, chordGap, chordColor)
+                    } else Modifier
                 )
             }
         }
