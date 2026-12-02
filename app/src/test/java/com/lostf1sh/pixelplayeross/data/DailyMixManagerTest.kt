@@ -2,6 +2,8 @@ package com.lostf1sh.pixelplayeross.data
 
 import android.content.Context
 import com.lostf1sh.pixelplayeross.data.database.EngagementDao
+import com.lostf1sh.pixelplayeross.data.database.SongEngagementEntity
+import com.lostf1sh.pixelplayeross.data.recommend.TasteInputs
 import com.lostf1sh.pixelplayeross.data.model.Song
 import io.mockk.coEvery
 import io.mockk.every
@@ -23,7 +25,7 @@ class DailyMixManagerTest {
     fun `daily mix rotates between days when nothing has been played`() = runTest {
         val context = mockk<Context> { every { filesDir } returns tempDir }
         val dao = mockk<EngagementDao> { coEvery { getAllEngagements() } returns emptyList() }
-        val manager = DailyMixManager(context, dao)
+        val manager = DailyMixManager(context, dao, TasteInputs.NONE)
         // Distinct artists and genres so diversity caps do not decide the pick.
         val songs = (1..300).map { song(it) }
 
@@ -34,6 +36,39 @@ class DailyMixManagerTest {
         assertEquals(monday, mondayAgain)
         val overlap = monday.intersect(tuesday.toSet()).size
         assertTrue(overlap < monday.size / 2, "expected a mostly new mix, overlap=$overlap")
+    }
+
+    @Test
+    fun `daily mix is one group of alike artists, spread`() = runTest {
+        val context = mockk<Context> { every { filesDir } returns tempDir }
+        val library = artist("Fjord Kids", "Indie Pop", 1) + artist("Paper Lanterns", "Indie Pop; Indie Folk", 3) +
+            artist("Cold Tram", "Indie Rock; Indie Pop", 5) + artist("The Highway Men", "Heartland Rock", 7) +
+            artist("Night Brass", "Jazz", 9)
+        // The rock band is played most, but alone in its genre: the mix goes to the group around the indie bands.
+        val plays = library.filter { it.artist == "The Highway Men" || it.artist == "Fjord Kids" }.map {
+            SongEngagementEntity(songId = it.id, playCount = if (it.artist == "Fjord Kids") 3 else 5, totalPlayDurationMs = 0L, lastPlayedTimestamp = 0L)
+        }
+        val dao = mockk<EngagementDao> { coEvery { getAllEngagements() } returns plays }
+        val manager = DailyMixManager(context, dao, TasteInputs.NONE)
+
+        val mix = manager.generateDailyMix(library, calendar = day(2026, Calendar.DECEMBER, 2))
+        val artists = mix.map { it.albumArtist }
+
+        assertEquals(50, mix.size)
+        assertEquals(setOf("Fjord Kids", "Paper Lanterns", "Cold Tram"), artists.toSet())
+        for (i in artists.indices) for (j in i + 1..minOf(i + 2, artists.lastIndex)) {
+            assertTrue(artists[i] != artists[j], "same artist at $i and $j: $artists")
+        }
+        assertEquals(mix, manager.generateDailyMix(library, calendar = day(2026, Calendar.DECEMBER, 2)))
+    }
+
+    private fun artist(name: String, genre: String, firstAlbum: Long) = (0..1).flatMap { a ->
+        (1..12).map { n ->
+            song(0).copy(
+                id = "$name-$a-$n", title = "$name $a $n", artist = name, albumArtist = name, artistId = name.hashCode().toLong(),
+                album = "$name $a", albumId = firstAlbum + a, genre = genre, year = 2010 + a
+            )
+        }
     }
 
     private fun day(year: Int, month: Int, dayOfMonth: Int) =

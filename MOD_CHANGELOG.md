@@ -1,3 +1,7 @@
+- Song radio: in het menu van elk nummer, alleen artiesten die erop lijken
+- Daily Mix: 50 nummers van een groep artiesten die op elkaar lijken, elke dag nieuw
+- Elke lijst en elke shuffle houdt dezelfde artiest uit elkaar: niet binnen 3 nummers, hetzelfde album niet binnen 5, geen artiest meer dan een kwart
+
 - Akkoorden vereenvoudigen, zoals op Ultimate Guitar: zet het aan onder de drie puntjes van de songtekst (Simplify chords), dan wordt Cmaj7 gewoon C en Am7 Am
 - Akkoordnamen vervloeien in elkaar bij vereenvoudigen, transponeren en capo
 

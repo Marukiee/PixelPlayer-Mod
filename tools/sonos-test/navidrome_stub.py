@@ -3,8 +3,11 @@
 usage: navidrome_stub.py audio.flac cover.png songs.json [playlists.json]
    (listens on 127.0.0.1:4533, or STUB_PORT; adb reverse tcp:4533 tcp:4533)
 Playlists live in memory: playlists.json can start it with some, as a list of
-{"id", "name", "comment", "owner", "created", "songs": [song ids]}. GET /stub/playlists shows them."""
-import json, re, sys, threading, time
+{"id", "name", "comment", "owner", "created", "songs": [song ids]}. GET /stub/playlists shows them.
+Songs with "albumId" make a library of several albums (artist, genre and year from their songs); without it
+everything is one "Test album". similar.json (STUB_SIMILAR) gives getArtistInfo2 its similar artists, as
+{"artist name": ["alike artist", ...]}; every getArtistInfo2 call is printed."""
+import json, os, re, sys, threading, time
 from datetime import datetime, timezone
 from urllib.parse import urlparse, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +20,21 @@ for p in (json.load(open(sys.argv[4])) if len(sys.argv) > 4 else []):
     p.setdefault("created", now_iso()); p.setdefault("changed", p["created"]); p.setdefault("public", False)
     PLAYLISTS[p["id"]] = p
 NEXT_ID = [len(PLAYLISTS) + 1]
+SIMILAR = json.load(open(os.environ["STUB_SIMILAR"])) if os.environ.get("STUB_SIMILAR") else {}
+def albums():
+    if not any("albumId" in x for x in SONGS):
+        return [{"id": "a1", "name": "Test album", "title": "Test album", "artist": "Test artist", "songCount": len(SONGS), "coverArt": "a1"}]
+    out = {}
+    for x in SONGS:
+        a = out.setdefault(x["albumId"], {"id": x["albumId"], "name": x.get("album", ""), "title": x.get("album", ""),
+            "artist": x.get("albumArtist", x.get("artist", "")), "artistId": "ar-" + x.get("albumArtist", x.get("artist", "")),
+            "genre": x.get("genre", ""), "year": x.get("year", 0), "songCount": 0, "coverArt": x["albumId"]})
+        a["songCount"] += 1
+    return list(out.values())
+def album_songs(i):
+    return SONGS if not any("albumId" in x for x in SONGS) else [x for x in SONGS if x.get("albumId") == i]
+def artists():
+    return [{"id": "ar-" + n, "name": n} for n in sorted({a["artist"] for a in albums()})]
 def song(i): return next((x for x in SONGS if x["id"] == i), {"id": i, "title": i})
 def summary(p):
     return {k: p[k] for k in ("id", "name", "comment", "owner", "public", "created", "changed") if k in p} | {"songCount": len(p["songs"])}
@@ -50,14 +68,21 @@ class H(BaseHTTPRequestHandler):
             return
         if ep == "search3":
             t = q.get("query", [""])[0].lower()
-            return self.out(ok({"searchResult3": {"song": [x for x in SONGS if t in x["title"].lower()]}}))
+            return self.out(ok({"searchResult3": {"song": [x for x in SONGS if t in x["title"].lower()],
+                                                  "artist": [a for a in artists() if t in a["name"].lower()]}}))
+        if ep == "getArtistInfo2":
+            i = q.get("id", [""])[0]; name = i[3:] if i.startswith("ar-") else i
+            print(ep, name, flush=True)
+            alike = [{"id": "ar-" + n, "name": n} for n in SIMILAR.get(name, [])]
+            return self.out(ok({"artistInfo2": {"similarArtist": alike}}))
         # PixelPlayerOSS fetches the library album by album.
         if ep == "getAlbumList2":
-            first = int(q.get("offset", ["0"])[0]) == 0
-            album = {"id": "a1", "name": "Test album", "title": "Test album", "artist": "Test artist", "songCount": len(SONGS), "coverArt": "a1"}
-            return self.out(ok({"albumList2": {"album": [album] if first else []}}))
+            offset = int(q.get("offset", ["0"])[0]); size = int(q.get("size", ["500"])[0])
+            return self.out(ok({"albumList2": {"album": albums()[offset:offset + size]}}))
         if ep == "getAlbum":
-            return self.out(ok({"album": {"id": "a1", "name": "Test album", "artist": "Test artist", "songCount": len(SONGS), "song": SONGS}}))
+            i = q.get("id", ["a1"])[0]
+            a = next((x for x in albums() if x["id"] == i), albums()[0])
+            return self.out(ok({"album": a | {"song": album_songs(i)}}))
         if ep == "getSong":
             return self.out(ok({"song": next((x for x in SONGS if x["id"] == q.get("id", [""])[0]), {})}))
         return self.out(ok())
@@ -91,5 +116,4 @@ class H(BaseHTTPRequestHandler):
             if ep == "deletePlaylist":
                 del PLAYLISTS[p["id"]]; print(ep, p["id"], flush=True)
                 return self.out(ok())
-import os
 ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("STUB_PORT", "4533"))), H).serve_forever()

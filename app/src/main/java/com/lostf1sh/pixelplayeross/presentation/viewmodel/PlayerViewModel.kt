@@ -308,7 +308,8 @@ class PlayerViewModel @Inject constructor(
     val playlistSelectionStateHolder: PlaylistSelectionStateHolder,
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.lostf1sh.pixelplayeross.data.media.MediaControllerFactory,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val songRadio: com.lostf1sh.pixelplayeross.data.recommend.SongRadio
 ) : ViewModel() {
 
     private val _playerUiState = MutableStateFlow(PlayerUiState())
@@ -3030,6 +3031,23 @@ class PlayerViewModel @Inject constructor(
             if (requestToken == directPlaybackToken) {
                 directPlaybackJob = null
             }
+        }
+    }
+
+    /**
+     * Mod: song radio, as SpotCopy makes it: [song] first, then only songs of its artist and of artists alike it, spread
+     * so the same artist never comes within three songs. Plays in that order (a shuffle on keeps the spread).
+     */
+    fun playSongRadio(song: Song) {
+        viewModelScope.launch {
+            val radio = runCatching { songRadio.songsFor(song, favoriteSongIds.value) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Timber.e(it, "Song radio failed") }
+                .getOrDefault(emptyList())
+            if (radio.isEmpty()) {
+                sendToast(context.getString(R.string.no_valid_songs))
+                return@launch
+            }
+            playSongs(radio, radio.first(), queueName = context.getString(R.string.song_radio_queue_name, song.title))
         }
     }
 

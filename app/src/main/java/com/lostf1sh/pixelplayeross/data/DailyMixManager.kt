@@ -8,11 +8,16 @@ import com.google.gson.reflect.TypeToken
 import com.lostf1sh.pixelplayeross.data.database.EngagementDao
 import com.lostf1sh.pixelplayeross.data.database.SongEngagementEntity
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.data.model.preferLocalCopies
+import com.lostf1sh.pixelplayeross.data.recommend.Taste
+import com.lostf1sh.pixelplayeross.data.recommend.TasteInputs
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import java.io.File
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.LinkedHashSet
 import java.util.concurrent.TimeUnit
@@ -22,7 +27,8 @@ import javax.inject.Singleton
 @Singleton
 class DailyMixManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val engagementDao: EngagementDao
+    private val engagementDao: EngagementDao,
+    private val tasteInputs: TasteInputs
 ) {
 
     private val gson = Gson()
@@ -354,16 +360,57 @@ class DailyMixManager @Inject constructor(
             .sortedWith(compareByDescending<RankedSong> { it.finalScore }.thenBy { it.song.id })
     }
 
+    /**
+     * Mod: today's Daily Mix as SpotCopy makes its Daily Mix 1 (Mark, 2026-12-02): 50 songs of a group of artists alike
+     * each other, the artist you play most leading, the songs you play and like a little more often, spread so the same
+     * artist never comes within three songs, new each day. A library without such a group gets the mix of the whole
+     * library as before, kept to a quarter per artist and spread too.
+     */
     suspend fun generateDailyMix(
         allSongs: List<Song>,
         favoriteSongIds: Set<String> = emptySet(),
-        limit: Int = 30,
+        limit: Int = 50,
         calendar: Calendar = Calendar.getInstance()
     ): List<Song> {
         if (allSongs.isEmpty()) {
             return emptyList()
         }
 
+        val epochDay = LocalDate.of(
+            calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH)
+        ).toEpochDay()
+        alikeArtistsMix(allSongs, favoriteSongIds, limit, epochDay)?.let { return it }
+        // One row per recording first, so spreading isn't undone when the copies are left out afterwards.
+        return Taste.fair(wholeLibraryDailyMix(allSongs.preferLocalCopies(allSongs), favoriteSongIds, limit, calendar), limit)
+    }
+
+    /** The Daily Mix of a group of alike artists ([Taste.dailyMix]), or null when the library has no such group. */
+    private suspend fun alikeArtistsMix(allSongs: List<Song>, favoriteSongIds: Set<String>, limit: Int, epochDay: Long): List<Song>? {
+        return try {
+            val songs = allSongs.preferLocalCopies(allSongs)
+            val plays = readEngagements().mapValues { it.value.playCount }
+            val playlists = tasteInputs.playlists()
+            // The server's similar artists of the artists you play most, as far as they come quickly.
+            val first = Taste.library(songs, plays, favoriteSongIds, playlists, tasteInputs.similar(), allSongs)
+            tasteInputs.askServer(Taste.artistsByPlays(first).take(SERVER_ARTISTS), SERVER_WAIT_MS)
+            val lib = Taste.library(songs, plays, favoriteSongIds, playlists, tasteInputs.similar(), allSongs)
+            val keys = Taste.dailyMix(lib, epochDay, limit) ?: return null
+            val byId = songs.associateBy { it.id }
+            keys.mapNotNull(byId::get).takeIf { it.size >= Taste.LEAST_MIX }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Daily Mix of alike artists failed")
+            null
+        }
+    }
+
+    private suspend fun wholeLibraryDailyMix(
+        allSongs: List<Song>,
+        favoriteSongIds: Set<String>,
+        limit: Int,
+        calendar: Calendar
+    ): List<Song> {
         val seed = calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
         val random = java.util.Random(seed.toLong())
 
@@ -397,10 +444,17 @@ class DailyMixManager @Inject constructor(
         return combined.take(limit.coerceAtMost(combined.size))
     }
 
+    /** Mod: no artist more than a quarter of Your Mix, and spread like every list ([Taste.fair]). */
     suspend fun generateYourMix(
         allSongs: List<Song>,
         favoriteSongIds: Set<String> = emptySet(),
         limit: Int = 60
+    ): List<Song> = Taste.fair(rankedYourMix(allSongs.preferLocalCopies(allSongs), favoriteSongIds, limit), limit)
+
+    private suspend fun rankedYourMix(
+        allSongs: List<Song>,
+        favoriteSongIds: Set<String>,
+        limit: Int
     ): List<Song> {
         if (allSongs.isEmpty()) {
             return emptyList()
@@ -607,5 +661,8 @@ class DailyMixManager @Inject constructor(
         private const val TAG = "DailyMixManager"
         private val SCORE_KEY_CANDIDATES = listOf("score", "count", "value")
         private const val DAILY_VARIETY_NOISE = 0.25
+        /** How many of the artists you play most the server is asked about, and how long that may take. */
+        private const val SERVER_ARTISTS = 20
+        private const val SERVER_WAIT_MS = 4_000L
     }
 }

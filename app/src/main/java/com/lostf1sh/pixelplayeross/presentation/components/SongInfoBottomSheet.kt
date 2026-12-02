@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
@@ -139,7 +140,9 @@ fun SongInfoBottomSheet(
     removeFromListTrigger: () -> Unit,
     /** Mod: saves a bookmark at the playing position; only from the player, for the song that plays. */
     onSaveBookmark: (() -> Unit)? = null,
-    songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel()
+    songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
+    playerViewModel: com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel =
+        com.lostf1sh.pixelplayeross.presentation.viewmodel.sharedPlayerViewModel()
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
@@ -677,6 +680,26 @@ fun SongInfoBottomSheet(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
+                                                }
+                                            }
+                                        }
+
+                                        // Mod: song radio, as SpotCopy makes it (only artists alike, spread).
+                                        if (song.id != Song.emptySong().id) {
+                                            item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                    shape = CircleShape,
+                                                    onClick = {
+                                                        playerViewModel.playSongRadio(song)
+                                                        onDismiss()
+                                                    },
+                                                ) {
+                                                    Icon(Icons.Rounded.Radio, contentDescription = null)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(stringResource(R.string.song_radio_action))
                                                 }
                                             }
                                         }

@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.8.0-mod.45",
+    "en": {
+      "new": [
+        "Song radio from any song",
+        "Daily Mix of alike artists",
+        "Same artist never back to back"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Songradio vanuit elk nummer",
+        "Daily Mix van gelijke artiesten",
+        "Zelfde artiest nooit achter elkaar"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.44",
     "en": {
       "new": [

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: song radio from your own library, the same rules as SpotCopy. -->
+    <string name="song_radio_action">Song radio</string>
+    <string name="song_radio_queue_name">%1$s Radio</string>
+</resources>

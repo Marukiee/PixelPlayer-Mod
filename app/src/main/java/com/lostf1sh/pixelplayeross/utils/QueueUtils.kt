@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.utils
 
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.data.recommend.Taste
 import kotlinx.coroutines.yield
 import kotlin.random.Random
 
@@ -115,7 +116,7 @@ object QueueUtils {
     ): List<Song> {
         if (currentQueue.size <= 1) return currentQueue.toList()
         val order = generateShuffleOrder(currentQueue.size, anchorIndex, random)
-        return List(order.size) { idx -> currentQueue[order[idx]] }
+        return keptApart(List(order.size) { idx -> currentQueue[order[idx]] }, anchorIndex.coerceIn(0, currentQueue.size - 1))
     }
 
     /**
@@ -135,7 +136,21 @@ object QueueUtils {
         } else {
              generateShuffleOrderSuspending(currentQueue.size, anchorIndex, random)
         }
-        return List(order.size) { idx -> currentQueue[order[idx]] }
+        val shuffled = List(order.size) { idx -> currentQueue[order[idx]] }
+        yield()
+        return keptApart(shuffled, if (startAtZero) 0 else anchorIndex.coerceIn(0, currentQueue.size - 1))
+    }
+
+    /**
+     * Mod: a shuffled queue as every list is made (the same rules as SpotCopy): the same artist not within three songs,
+     * the same album not within five, as far as the songs allow. The song at [anchorAt] (the one that plays) stays.
+     */
+    private fun keptApart(shuffled: List<Song>, anchorAt: Int): List<Song> {
+        if (shuffled.size < 3) return shuffled
+        val anchor = shuffled[anchorAt]
+        val head = Taste.keepApart(shuffled.subList(0, anchorAt))
+        val tail = Taste.keepApart(shuffled.subList(anchorAt + 1, shuffled.size), before = head.takeLast(5) + anchor)
+        return head + anchor + tail
     }
 
     private suspend fun generateShuffleOrderStartAtZero(

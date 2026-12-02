@@ -7,6 +7,7 @@ import com.lostf1sh.pixelplayeross.data.database.MusicDao
 import com.lostf1sh.pixelplayeross.data.database.toArtist
 import com.lostf1sh.pixelplayeross.data.database.toSong
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.data.recommend.Taste
 import com.lostf1sh.pixelplayeross.data.repository.ArtistImageRepository
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import com.lostf1sh.pixelplayeross.data.stats.PlaybackStatsRepository.ArtistPlaybackSummary
@@ -59,11 +60,12 @@ class HomeViewModel @Inject constructor(
                 val playedBefore = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(REDISCOVER_MIN_AGE_DAYS)
                 // A like from the server can sit on its copy there: the local file plays instead.
                 val library = musicRepository.getAllSongsOnce()
-                musicDao.getFavoriteSongsNotPlayedSince(playedBefore)
+                val shuffled = musicDao.getFavoriteSongsNotPlayedSince(playedBefore)
                     .shuffled(Random(LocalDate.now().toEpochDay()))
                     .map { it.toSong() }
                     .preferLocalCopies(library)
-                    .take(REDISCOVER_POOL_SIZE)
+                // Mod: no artist more than a quarter of the list, and spread like every list.
+                Taste.fair(shuffled, REDISCOVER_POOL_SIZE)
             }
         }
     }

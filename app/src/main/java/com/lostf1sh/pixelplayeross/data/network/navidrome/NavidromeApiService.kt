@@ -456,6 +456,20 @@ class NavidromeApiService @Inject constructor(
     }
 
     /**
+     * Mod: an artist's similar artists, most alike first (Navidrome asks Last.fm), only those in the library. Reads only;
+     * used for song radio and the Daily Mix, as SpotCopy does.
+     */
+    suspend fun getArtistInfo2(id: String, count: Int = 30): Result<List<String>> {
+        val params = mapOf("id" to id, "count" to count.toString(), "includeNotPresent" to "false")
+        return requestAndParse("getArtistInfo2", params).map { response ->
+            val similar = response.optJSONObject("artistInfo2")?.optJSONArray("similarArtist")
+            (0 until (similar?.length() ?: 0)).mapNotNull { i ->
+                similar?.optJSONObject(i)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        }
+    }
+
+    /**
      * Search for artists only.
      */
     suspend fun searchArtists(query: String, count: Int = 10): Result<List<JSONObject>> {
