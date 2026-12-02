@@ -34,6 +34,16 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     /** Every chord green; off (the default) the chords have the words' colour and the line playing now has them green. */
     val allGreen: StateFlow<Boolean> = _allGreen.asStateFlow()
 
+    private val _simplify = MutableStateFlow(prefs.getBoolean(KEY_SIMPLIFY, false))
+    /** Every chord made simple, as Ultimate Guitar's Simplify; remembered on this phone, the files stay as they are. */
+    val simplify: StateFlow<Boolean> = _simplify.asStateFlow()
+
+    fun setSimplify(value: Boolean) {
+        _simplify.value = value
+        prefs.edit().putBoolean(KEY_SIMPLIFY, value).apply()
+        _settings.update { it + 1 }
+    }
+
     private val _entries = MutableStateFlow<List<ChordEntry>>(emptyList())
     /** The sheets in the chords folder, read in the background. */
     val entries: StateFlow<List<ChordEntry>> = _entries.asStateFlow()
@@ -257,7 +267,9 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     fun setShift(song: Song, value: Int) = setPlay(song, play(song)?.capo, value.coerceIn(-11, 11))
 
     /** The chords to play for a song, with its capo and transposition. */
-    fun shapes(song: Song): ChordSheet? = sheet(song)?.let { it.shapes(capo(song, it), shift(song)) }
+    fun shapes(song: Song): ChordSheet? = sheet(song)?.let { sheet ->
+        sheet.shapes(capo(song, sheet), shift(song)).let { if (_simplify.value) it.simplified() else it }
+    }
 
     /** Which way of playing a chord was picked last (its place in ChordShapes.voicings), remembered on this phone. */
     fun variant(chord: String): Int {
@@ -276,6 +288,7 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     private companion object {
         const val KEY_ON = "chords_on"
         const val KEY_ALL_GREEN = "chords_all_green"
+        const val KEY_SIMPLIFY = "chords_simplify"
         const val KEY_PLAY = "chord_play"
         const val KEY_SHAPES = "chord_shapes"
         const val KEY_DEVICE = "chord_device"

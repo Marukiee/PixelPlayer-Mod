@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.0-mod.44",
+    "en": {
+      "new": [
+        "Simplify chords in the lyrics menu"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Akkoorden vereenvoudigen in het songtekstmenu"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.43",
     "en": {
       "new": [

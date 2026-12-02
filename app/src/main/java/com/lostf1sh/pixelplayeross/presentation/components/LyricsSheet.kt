@@ -345,6 +345,7 @@ fun LyricsSheet(
     val chordsViewModel: LyricsChordsViewModel = hiltViewModel()
     val chordsOn by chordsViewModel.on.collectAsStateWithLifecycle()
     val chordsAllGreen by chordsViewModel.allGreen.collectAsStateWithLifecycle()
+    val chordsSimplify by chordsViewModel.simplify.collectAsStateWithLifecycle()
     val chordEntries by chordsViewModel.entries.collectAsStateWithLifecycle()
     val chordSettings by chordsViewModel.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { chordsViewModel.reload() }
@@ -1299,6 +1300,9 @@ fun LyricsSheet(
                     onLyricsModeChange = { showSyncedLyrics = it },
                     chordsOn = chordsOn,
                     onChordsChange = { chordsViewModel.setOn(it) },
+                    chordsShown = chordsShown,
+                    simplifyChords = chordsSimplify,
+                    onSimplifyChange = { chordsViewModel.setSimplify(it) },
                     hasChords = chordSheet != null,
                     hasChordHistory = chordHistoryKnown,
                     onEditChords = chordSong?.let { song -> { chordEditor = song to chordsViewModel.editText(song) } },
@@ -1859,6 +1863,7 @@ fun LyricLineRow(
     val chordRoomFull = remember(style, chordDensity) { with(chordDensity) { chordRoomSp(style).sp.toPx() } }
     val chordGap = with(chordDensity) { 6.dp.toPx() }
     val chordSlop = with(chordDensity) { ChordTapSlop.toPx() }
+    val chordFade = rememberChordFade(chords)
 
     val targetScale = if (decorativeMotionEnabled) when (focusDistance) {
         0 -> if (immersiveMode) 1.02f else 1.07f; 1 -> 0.97f; else -> 0.92f
@@ -2003,7 +2008,9 @@ fun LyricLineRow(
                     slop = chordSlop,
                     style = chordStyle,
                     color = { chordColor },
-                    onChord = chordSpec.onChord
+                    onChord = chordSpec.onChord,
+                    previous = { chordFade.previous },
+                    fade = { chordFade.progress.value }
                 ) else null
             )
         } else if (sanitizedLine.isNotBlank()) {
@@ -2039,8 +2046,14 @@ fun LyricLineRow(
                     modifier = if (hasChords) Modifier.drawWithContent {
                         drawContent()
                         val layout = textLayout[0] ?: return@drawWithContent
-                        val marks = chordMarksFor(layout, chords, chordMeasurer, chordStyle, chordGap)
-                        chordHits[0] = drawChordMarks(marks, chordSpec!!.unfold(), chordRoomFull, chordGap, chordColor)
+                        val k = chordSpec!!.unfold()
+                        // Changed names fade from the old to the new where they stand.
+                        val p = chordFade.progress.value
+                        val before = chordFade.previous
+                        if (before.isNotEmpty() && p < 1f) {
+                            drawChordMarks(chordMarksFor(layout, before, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = 1f - p)
+                        }
+                        chordHits[0] = drawChordMarks(chordMarksFor(layout, chordFade.current, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = p)
                     } else Modifier
                 )
             }

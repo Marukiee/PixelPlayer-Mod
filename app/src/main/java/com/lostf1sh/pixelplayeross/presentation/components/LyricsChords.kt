@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
@@ -105,6 +106,8 @@ class LyricsChordsViewModel @Inject constructor(val repository: ChordRepository)
     val settings = repository.settings
 
     fun setOn(value: Boolean) = repository.setOn(value)
+    val simplify = repository.simplify
+    fun setSimplify(value: Boolean) = repository.setSimplify(value)
     val messages = repository.messages
     val folderLabel = repository.folderLabel
     fun setAllGreen(value: Boolean) = repository.setAllGreen(value)
@@ -192,8 +195,10 @@ internal class ChordMark(val name: String, val x: Float, val rowTop: Float, val 
  * the words never do. While the room opens ([k] below 1) the chords come down into it and fade in. Returns where each one
  * is, for taps.
  */
-internal fun DrawScope.drawChordMarks(marks: List<ChordMark>, k: Float, roomFull: Float, gap: Float, color: Color): List<Pair<Rect, String>> {
-    if (k <= 0f || marks.isEmpty()) return emptyList()
+internal fun DrawScope.drawChordMarks(
+    marks: List<ChordMark>, k: Float, roomFull: Float, gap: Float, color: Color, fade: Float = 1f,
+): List<Pair<Rect, String>> {
+    if (k <= 0f || marks.isEmpty() || fade <= 0f) return emptyList()
     val hits = ArrayList<Pair<Rect, String>>(marks.size)
     var lastRow = Float.NaN
     var right = Float.NEGATIVE_INFINITY
@@ -203,10 +208,35 @@ internal fun DrawScope.drawChordMarks(marks: List<ChordMark>, k: Float, roomFull
         right = x + m.text.size.width
         // In the upper part of the room, so there is air between a chord and its word.
         val y = m.rowTop + roomFull * k - roomFull + (roomFull - m.text.size.height) * 0.3f
-        drawText(m.text, color = color, topLeft = Offset(x, y), alpha = k * k)
+        drawText(m.text, color = color, topLeft = Offset(x, y), alpha = k * k * fade)
         hits += Rect(x, y, x + m.text.size.width, y + m.text.size.height) to m.name
     }
     return hits
+}
+
+/**
+ * Chord names that change (transpose, capo, simplify) fade from the old to the new where they stand, in 240 ms, instead of
+ * switching at once. Read [current], [previous] and [progress] only while drawing.
+ */
+@androidx.compose.runtime.Stable
+internal class ChordFade(initial: List<ChordLyrics.Placed>) {
+    var current by androidx.compose.runtime.mutableStateOf(initial)
+    var previous by androidx.compose.runtime.mutableStateOf(emptyList<ChordLyrics.Placed>())
+    val progress = androidx.compose.animation.core.Animatable(1f)
+}
+
+@Composable
+internal fun rememberChordFade(chords: List<ChordLyrics.Placed>): ChordFade {
+    val fade = remember { ChordFade(chords) }
+    LaunchedEffect(chords) {
+        if (fade.current == chords) return@LaunchedEffect
+        fade.previous = if (fade.current.isEmpty() || chords.isEmpty()) emptyList() else fade.current
+        fade.current = chords
+        fade.progress.snapTo(if (fade.previous.isEmpty()) 1f else 0f)
+        fade.progress.animateTo(1f, tween(240))
+        fade.previous = emptyList()
+    }
+    return fade
 }
 
 /** The marks of a line laid out as one text: each chord over its letter, on the row of text that letter is on. */
@@ -287,7 +317,9 @@ internal fun ChordSheetRow(
         ) {
             line.parts.forEach { part ->
                 part.chord?.let { name ->
-                    Text(name, Modifier.clickable { onChord(name) }, style = chordStyle, color = chordColor)
+                    androidx.compose.animation.Crossfade(name, animationSpec = tween(240), label = "chordName") { shown ->
+                        Text(shown, Modifier.clickable { onChord(shown) }, style = chordStyle, color = chordColor)
+                    }
                 }
                 part.text.trim().takeIf { it.isNotEmpty() }?.let { Text(it, style = chordStyle, color = textColor) }
             }
@@ -302,14 +334,16 @@ internal fun ChordSheetRow(
                     Row {
                         word.forEach { piece ->
                             Column {
-                                if (hasChords) Text(
-                                    text = piece.chord ?: " ",
-                                    modifier = (piece.chord?.let { name -> Modifier.clickable { onChord(name) } } ?: Modifier)
-                                        .padding(end = if (piece.chord != null) 6.dp else 0.dp, bottom = 2.dp),
-                                    style = chordStyle,
-                                    color = chordColor,
-                                    softWrap = false,
-                                )
+                                if (hasChords) androidx.compose.animation.Crossfade(piece.chord, animationSpec = tween(240), label = "chordName") { shown ->
+                                    Text(
+                                        text = shown ?: " ",
+                                        modifier = (shown?.let { name -> Modifier.clickable { onChord(name) } } ?: Modifier)
+                                            .padding(end = if (shown != null) 6.dp else 0.dp, bottom = 2.dp),
+                                        style = chordStyle,
+                                        color = chordColor,
+                                        softWrap = false,
+                                    )
+                                }
                                 Text(piece.text, style = lyricStyle, color = textColor, softWrap = false)
                             }
                         }

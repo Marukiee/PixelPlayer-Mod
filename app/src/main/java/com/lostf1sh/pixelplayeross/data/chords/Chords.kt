@@ -25,6 +25,12 @@ data class ChordSheet(
     /** No chords at all: nothing to show. */
     val isEmpty: Boolean get() = lines.none { it.chords.isNotEmpty() }
 
+    /** Every chord made simple ([Chord.simplify]); the words, tab and part names stay as they are. */
+    fun simplified(): ChordSheet = copy(lines = lines.map { line ->
+        if (line.parts.none { it.chord != null }) line
+        else line.copy(parts = line.parts.map { part -> part.chord?.let { part.copy(chord = Chord.simplify(it)) } ?: part })
+    })
+
     /** The chords moved by a number of half tones, spelled for the key they end up in. Zero leaves them as written. */
     fun transposed(semitones: Int): ChordSheet {
         val shift = ((semitones % 12) + 12) % 12
@@ -100,6 +106,20 @@ object Chord {
             }
         }
         return names[(root.first + shift) % 12] + rest + bass
+    }
+
+    /**
+     * The chord made simple, as Ultimate Guitar's Simplify: the root, with "m" when the chord is minor (also half-diminished
+     * and diminished, the nearest easy chord), else major. Sevenths, sixths, add, sus, power chords, aug and the bass note
+     * after "/" go. Cmaj7 C, Am7 Am, Dsus4 D, G/B G, F#m7b5 F#m. Anything that isn't a chord (N.C., x2) stays.
+     */
+    fun simplify(chord: String): String {
+        if (!isChord(chord)) return chord
+        val root = note(chord) ?: return chord
+        val rest = chord.drop(root.second).substringBefore('/')
+        val minor = (rest.startsWith("m") && !rest.startsWith("maj")) || rest.startsWith("-") ||
+            rest.startsWith("dim") || rest.startsWith("°") || rest.startsWith("ø")
+        return chord.take(root.second) + if (minor) "m" else ""
     }
 
     /** Flat keys (F, Bb, Eb ... and Dm, Gm, Cm ...) are written with flats, sharp keys with sharps, C and Am with the usual mix. */

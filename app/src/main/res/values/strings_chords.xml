@@ -48,4 +48,6 @@
     <string name="chords_settings_all_green_subtitle">Off: chords in the words\' colour, green on the line playing now</string>
     <string name="chords_lower">Lower</string>
     <string name="chords_raise">Raise</string>
+    <string name="chords_simplify_on">Simplify chords • On</string>
+    <string name="chords_simplify_off">Simplify chords • Off</string>
 </resources>

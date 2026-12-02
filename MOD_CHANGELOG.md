@@ -1,3 +1,6 @@
+- Akkoorden vereenvoudigen, zoals op Ultimate Guitar: zet het aan onder de drie puntjes van de songtekst (Simplify chords), dan wordt Cmaj7 gewoon C en Am7 Am
+- Akkoordnamen vervloeien in elkaar bij vereenvoudigen, transponeren en capo
+
 - Akkoorden bij de songtekst: ze staan boven de eigen regels, met transponeren, capo en een greepdiagram als je op een akkoord tikt
 - Dezelfde .cho-bestanden als je andere apps: kies je gedeelde map onder Instellingen › Appearance › Chords folder
 - Akkoorden toevoegen, bewerken, terugzetten uit de geschiedenis en verwijderen onder de drie puntjes

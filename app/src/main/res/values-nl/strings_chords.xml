@@ -48,4 +48,6 @@
     <string name="chords_settings_all_green_subtitle">Uit: akkoorden in de kleur van de tekst, groen op de regel die speelt</string>
     <string name="chords_lower">Lager</string>
     <string name="chords_raise">Hoger</string>
+    <string name="chords_simplify_on">Akkoorden vereenvoudigen • Aan</string>
+    <string name="chords_simplify_off">Akkoorden vereenvoudigen • Uit</string>
 </resources>

@@ -240,7 +240,7 @@ internal fun SyncedWordFlow(
             if (k <= 0f) { hits[0] = emptyList(); return@drawWithContent }
             val shown = style.copy(fontWeight = fontWeight)
             val bold = style.copy(fontWeight = FontWeight.Bold)
-            val marks = chords.chords.mapNotNull { c ->
+            fun marksOf(list: List<ChordLyrics.Placed>) = list.mapNotNull { c ->
                 val w = clusterStarts.indexOfLast { it <= c.at }.coerceAtLeast(0)
                 val at = placed.getOrNull(w) ?: return@mapNotNull null
                 val text = clusters[w].text
@@ -251,7 +251,11 @@ internal fun SyncedWordFlow(
                 val dx = if (within >= text.length) layout.size.width + chords.gap else layout.getHorizontalPosition(within, true)
                 ChordMark(c.chord, at.x + inset + dx, at.y, measurer.measure(c.chord, chords.style))
             }
-            hits[0] = drawChordMarks(marks, k, chords.roomFull, chords.gap, chords.color())
+            // Changed names fade from the old to the new where they stand.
+            val p = chords.fade()
+            val before = chords.previous()
+            if (before.isNotEmpty() && p < 1f) drawChordMarks(marksOf(before), k, chords.roomFull, chords.gap, chords.color(), fade = 1f - p)
+            hits[0] = drawChordMarks(marksOf(chords.chords), k, chords.roomFull, chords.gap, chords.color(), fade = p)
         }
     // A word wider than the row (a whole CJK line has no spaces) wraps inside its own text.
     val textAlign = when (lyricsAlignment) {
@@ -565,4 +569,6 @@ internal class ClusterChords(
     val style: TextStyle,
     val color: () -> Color,
     val onChord: (String) -> Unit,
+    val previous: () -> List<ChordLyrics.Placed> = { emptyList() },
+    val fade: () -> Float = { 1f },
 )

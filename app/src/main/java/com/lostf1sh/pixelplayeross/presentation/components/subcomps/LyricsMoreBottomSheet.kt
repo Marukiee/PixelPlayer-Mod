@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.rounded.Add
@@ -112,6 +113,9 @@ fun LyricsMoreBottomSheet(
     onLyricsModeChange: (Boolean) -> Unit = {},
     chordsOn: Boolean = false,
     onChordsChange: (Boolean) -> Unit = {},
+    chordsShown: Boolean = false,
+    simplifyChords: Boolean = false,
+    onSimplifyChange: (Boolean) -> Unit = {},
     onEditChords: (() -> Unit)? = null,
     onChordHistory: () -> Unit = {},
     onRemoveChords: () -> Unit = {}
@@ -344,6 +348,14 @@ fun LyricsMoreBottomSheet(
             // Mod: the song's chords. Without them, add them (or bring back earlier ones); with them, edit, look back or remove.
             if (onEditChords != null) {
                 val rows = buildList<Triple<Int, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> {
+                    // As Ultimate Guitar's Simplify, only while the song shows its chords.
+                    if (hasChords && chordsShown) add(
+                        Triple(
+                            if (simplifyChords) R.string.chords_simplify_on else R.string.chords_simplify_off,
+                            Icons.Rounded.CheckCircle,
+                            { onSimplifyChange(!simplifyChords) }
+                        )
+                    )
                     if (hasChords) {
                         add(Triple(R.string.chords_edit, Icons.Rounded.Edit, onEditChords))
                         add(Triple(R.string.chords_history, Icons.Rounded.History, onChordHistory))
@@ -363,6 +375,7 @@ fun LyricsMoreBottomSheet(
                         color = accentColor,
                         style = MaterialTheme.typography.bodyLargeEmphasized
                     )
+                    val simplifyIcon = if (simplifyChords) Color(0xFF7BD88F) else contentColor
                     rows.forEachIndexed { index, (label, icon, action) ->
                         val shape = when {
                             rows.size == 1 -> RoundedCornerShape(24.dp)
@@ -372,7 +385,13 @@ fun LyricsMoreBottomSheet(
                         }
                         ListItem(
                             content = { Text(stringResource(label)) },
-                            leadingContent = { Icon(imageVector = icon, contentDescription = null) },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (icon == Icons.Rounded.CheckCircle) simplifyIcon else contentColor
+                                )
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shape)
