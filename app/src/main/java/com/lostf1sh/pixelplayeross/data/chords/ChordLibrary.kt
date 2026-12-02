@@ -10,8 +10,11 @@ package com.lostf1sh.pixelplayeross.data.chords
 /** What the chords library compares of a song: title, artist, album and length. */
 data class SongKey(val title: String, val artist: String, val album: String = "", val durationMs: Long = 0)
 
-/** A sheet in the library: the file it came from ([ref], a path or a document uri) and what it says. */
-data class ChordEntry(val name: String, val ref: String, val sheet: ChordSheet)
+/**
+ * A sheet in the library: the file it came from ([ref], a path or a document uri) and what it says. [auto]: made
+ * from the audio by the chord recogniser on the Mac, not written or fetched by a person (see [ChordMatch.isAuto]).
+ */
+data class ChordEntry(val name: String, val ref: String, val sheet: ChordSheet, val auto: Boolean = false)
 
 /** The shared matching rules, for titles and artists. */
 object Names {
@@ -45,7 +48,10 @@ object Names {
  */
 object ChordMatch {
     fun sheet(song: SongKey, entries: List<ChordEntry>): ChordEntry? {
-        val ranked = entries.mapNotNull { e -> rank(e.sheet.title.orEmpty(), e.sheet.artist.orEmpty(), song)?.let { e to it } }
+        val matching = entries.mapNotNull { e -> rank(e.sheet.title.orEmpty(), e.sheet.artist.orEmpty(), song)?.let { e to it } }
+        // A sheet made from the audio only stands in for a song nobody wrote chords for: a real one always goes first,
+        // also while both are in the folder (the recogniser takes its own away the next night).
+        val ranked = matching.filter { !it.first.auto }.ifEmpty { matching }
         val best = ranked.minOfOrNull { it.second } ?: return null
         val pool = ranked.filter { it.second == best }.map { it.first }
         val album = Names.fold(song.album)
@@ -113,6 +119,15 @@ object ChordMatch {
     }
 
     val extensions = setOf("cho", "chopro", "chordpro", "crd", "pro")
+
+    /**
+     * Whether a file's text is a sheet the chord recogniser made: its first line says "# automatisch gemaakt". Only the
+     * text counts, not the file name (a song can be called that); a sheet saved again by hand loses the line, so it
+     * counts as a real one from then on.
+     */
+    fun isAuto(text: String): Boolean =
+        text.lineSequence().map { it.trim().trimStart('﻿') }.firstOrNull { it.isNotEmpty() }
+            ?.lowercase()?.startsWith("# automatisch gemaakt") == true
 }
 
 /**

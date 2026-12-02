@@ -97,7 +97,7 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
                     val before = known[f.ref]
                     kept[f.ref] = if (before != null && before.first == f.changed && f.changed != 0L) before
                     else f.changed to ChordFolder.read(context, f.ref)
-                        ?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it)) }
+                        ?.let { ChordEntry(f.name, f.ref, ChordPro.parse(it), ChordMatch.isAuto(it)) }
                         ?.takeIf { !it.sheet.isEmpty }
                 }
                 kept.values.mapNotNull { it.second }.sortedBy { it.name } to kept

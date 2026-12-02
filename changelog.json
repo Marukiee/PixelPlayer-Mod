@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.0-mod.46",
+    "en": {
+      "new": [
+        "Real chord sheets beat automatic ones"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Echt akkoordblad gaat voor automatisch"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.45",
     "en": {
       "new": [

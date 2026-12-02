@@ -41,6 +41,21 @@ class ChordLibraryTest {
         assertEquals("a", ChordMatch.sheet(song, entries + live)?.ref)
     }
 
+    @Test fun realSheetGoesBeforeAutomaticOne() {
+        val text = "# automatisch gemaakt\n# zekerheid 89% (twee herkenners eens)\n" + ChordPro.format(saved)
+        assertTrue(ChordMatch.isAuto(text))
+        assertTrue(ChordMatch.isAuto("﻿\n# Automatisch gemaakt\n{title: x}"))
+        assertTrue(!ChordMatch.isAuto(ChordPro.format(saved)))
+        assertTrue(!ChordMatch.isAuto("{title: Automatisch}\n# automatisch gemaakt"))
+        // The automatic sheet fits better (exact title and length), the real one has the title without the remaster.
+        val auto = ChordEntry("auto.cho", "auto", ChordPro.parse(text), auto = true)
+        val real = ChordEntry("real.cho", "real", ChordSheet(title = "Blue Hour", artist = "Odile Brandt Trio", lines = saved.lines))
+        val remaster = SongKey("Blue Hour (Remastered 2023)", "Odile Brandt Trio", "Blue Hour Sessions", 288_000)
+        assertEquals("real", ChordMatch.sheet(remaster, listOf(auto, real))?.ref)
+        assertEquals("real", ChordMatch.sheet(song, listOf(auto, real))?.ref)
+        assertEquals("auto", ChordMatch.sheet(song, listOf(auto))?.ref)
+    }
+
     @Test fun exportFiles() {
         val songs = listOf(song, SongKey("Night Signal", "Kestrel Bay", "Midnight Arcade", 212_000))
         assertEquals("Night Signal", ChordMatch.song("Night Signal (Chords)", "Kestrel Bay", songs) { it }?.title)

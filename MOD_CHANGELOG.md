@@ -1,3 +1,5 @@
+- Akkoorden: een echt blad gaat altijd voor een automatisch gemaakt blad uit je akkoordenmap
+
 - Song radio: in het menu van elk nummer, alleen artiesten die erop lijken
 - Daily Mix: 50 nummers van een groep artiesten die op elkaar lijken, elke dag nieuw
 - Elke lijst en elke shuffle houdt dezelfde artiest uit elkaar: niet binnen 3 nummers, hetzelfde album niet binnen 5, geen artiest meer dan een kwart
