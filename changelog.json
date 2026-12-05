@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.8.0-mod.50",
+    "en": {
+      "new": [
+        "Capo in Edit chords"
+      ],
+      "fixed": [
+        "x2 stays on its chord line",
+        "Sort panel no longer fills screen"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Capo instellen in Edit chords"
+      ],
+      "fixed": [
+        "x2 blijft op de akkoordregel",
+        "Sorteerpaneel niet meer schermvullend"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.49",
     "en": {
       "new": [

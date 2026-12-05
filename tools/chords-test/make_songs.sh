@@ -57,8 +57,8 @@ cat > "$OUT/chords/Odile Brandt Trio, Lantern Light.cho" <<'CHO'
 [Em]Waiting for the [D]boats to stay
 
 {comment: Solo}
-[G] [C] [Em] [D]
-[C] [D] [G]
+[G] [C] [Em] [D] x2
+[C] | [D] | [G] (x3)
 
 {comment: Chorus}
 [C]Lantern light, [D]show the [G]way

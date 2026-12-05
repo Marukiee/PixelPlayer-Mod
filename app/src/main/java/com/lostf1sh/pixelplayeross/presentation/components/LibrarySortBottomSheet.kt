@@ -1,5 +1,10 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
@@ -129,9 +134,14 @@ fun LibrarySortBottomSheet(
         tonalElevation = 8.dp
     ) {
         // Scrolls when both sort targets plus the view and source sections outgrow short screens.
+        // Mod: never taller than most of the screen, so the sheet keeps its round top below the status bar and the list
+        // scrolls inside it instead of under the bar; a new part (Advanced sorting) makes it grow smoothly.
+        val maxContentHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.8f).dp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = maxContentHeight)
+                .animateContentSize(tween(durationMillis = 300))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 0.dp)
                 .selectableGroup(),
@@ -160,7 +170,12 @@ fun LibrarySortBottomSheet(
             var secondaryTargetChosen by rememberSaveable { mutableStateOf(initiallyShowSecondary) }
             val showSecondaryTarget = hasSecondaryTarget && secondaryTargetChosen
 
-            if (hasSecondaryTarget) {
+            // Mod: Primary and Secondary open under Advanced sorting instead of popping in.
+            AnimatedVisibility(
+                visible = hasSecondaryTarget,
+                enter = expandVertically(tween(durationMillis = 300)) + fadeIn(tween(durationMillis = 200, delayMillis = 80)),
+                exit = shrinkVertically(tween(durationMillis = 260)) + fadeOut(tween(durationMillis = 120))
+            ) {
                 LibrarySheetSortTargetSwitcher(
                     modifier = Modifier.padding(bottom = 12.dp),
                     primaryLabel = primaryTargetLabel,

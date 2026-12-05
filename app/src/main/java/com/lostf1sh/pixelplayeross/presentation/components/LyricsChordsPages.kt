@@ -138,7 +138,7 @@ internal fun ChordEditorPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(Modifier.padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val follows = timeline.synced && timeline.matched > 0
                 Box(
                     Modifier
@@ -150,7 +150,7 @@ internal fun ChordEditorPage(
                     Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
                             sheet.isEmpty -> stringResource(R.string.chords_preview)
@@ -172,6 +172,14 @@ internal fun ChordEditorPage(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // Mod: the capo the chords are written for, set in the text itself so Save keeps it (Mark, 2026-12-02,
+                // as in the companion app). The same pill as over the lyrics.
+                if (!sheet.isEmpty) ChordCapoPill(
+                    capo = sheet.capo,
+                    onCapo = { text = ChordText.settingCapo(it.coerceIn(0, 11), text) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
             }
             SheetPreview(sheet = sheet, modifier = Modifier.weight(1.1f))
         }

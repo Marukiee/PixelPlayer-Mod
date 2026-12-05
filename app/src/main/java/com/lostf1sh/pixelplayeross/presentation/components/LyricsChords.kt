@@ -320,11 +320,23 @@ internal fun ChordSheetRow(
         ) {
             line.parts.forEach { part ->
                 part.chord?.let { name ->
-                    androidx.compose.animation.Crossfade(name, animationSpec = tween(240), label = "chordName") { shown ->
+                    androidx.compose.animation.Crossfade(name, Modifier.align(Alignment.Bottom), animationSpec = tween(240), label = "chordName") { shown ->
                         Text(shown, Modifier.clickable { onChord(shown) }, style = chordStyle, color = chordColor)
                     }
                 }
-                part.text.trim().takeIf { it.isNotEmpty() }?.let { Text(it, style = chordStyle, color = textColor) }
+                // Mod: repeats and bar lines don't show as words: the repeat comes small after the last chord (as in the
+                // companion app; Mark: "x2" stood big on a line of its own).
+                part.text.trim().takeIf { it.isNotEmpty() && !ChordLine.onlyMarks(it) }?.let {
+                    Text(it, Modifier.align(Alignment.Bottom), style = chordStyle, color = textColor)
+                }
+            }
+            line.repeat?.let { times ->
+                Text(
+                    times,
+                    Modifier.align(Alignment.Bottom).padding(bottom = 1.dp),
+                    style = chordStyle.copy(fontSize = chordStyle.fontSize * 0.72f),
+                    color = textColor.copy(alpha = textColor.alpha * 0.75f),
+                )
             }
         }
         ChordKind.Words -> {
@@ -479,6 +491,24 @@ internal fun ChordPills(
             contentColor = contentColor,
         )
     }
+}
+
+/** Mod: the capo the chords are written for, as the pill over the lyrics (Edit chords, as in the companion app). */
+@Composable
+internal fun ChordCapoPill(capo: Int, onCapo: (Int) -> Unit, containerColor: Color, contentColor: Color) {
+    val capoLabel = stringResource(R.string.chords_capo)
+    val noCapo = stringResource(R.string.chords_no_capo)
+    ChordPill(
+        label = if (capo == 0) noCapo else capoLabel,
+        value = if (capo == 0) null else "$capo",
+        widest = listOf(noCapo to null) + (1..11).map { capoLabel to "$it" },
+        canLower = capo > 0,
+        canRaise = capo < 11,
+        onLower = { onCapo(capo - 1) },
+        onRaise = { onCapo(capo + 1) },
+        containerColor = containerColor,
+        contentColor = contentColor,
+    )
 }
 
 @Composable

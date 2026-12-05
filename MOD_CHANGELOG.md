@@ -1,3 +1,7 @@
+- Akkoorden: een regel met x2, (x3) of 2x blijft een akkoordregel; de herhaling staat klein achter het laatste akkoord
+- Edit chords: de capo stel je in met dezelfde pil als boven de songtekst, en hij blijft bij opslaan bewaard
+- Sorteren: het paneel wordt niet meer schermvullend, en Primary en Secondary schuiven soepel open bij Advanced sorting
+
 - Connect laat zien wat andere Sonos-speakers spelen; tik erop en kies Keep playing this om die speaker te volgen, met zijn nummer en bediening in de player, de melding en het vergrendelscherm
 - Een speaker op pauze speelt bij een tik meteen je eigen muziek
 - Songtekst: twee regels die zonder spatie aan elkaar plakten, zijn weer twee regels
