@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
@@ -396,6 +397,7 @@ fun HomeYourMixCard(
         }
         YourMixShapes(
             songs = coverSongs,
+            colors = colors,
             onSongClick = onSongClick,
             modifier = Modifier.size(width = 132.dp, height = 156.dp)
         )
@@ -405,19 +407,20 @@ fun HomeYourMixCard(
 @Composable
 private fun YourMixShapes(
     songs: List<Song>,
+    colors: androidx.compose.material3.ColorScheme,
     onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val shapes = yourMixShapes()
     Box(modifier = modifier) {
         songs.getOrNull(0)?.let { song ->
-            ShapedCover(song, shapes[0], 84.dp, Modifier.align(Alignment.TopEnd).rotate(10f), onSongClick)
+            ShapedCover(song, shapes[0], 84.dp, Modifier.align(Alignment.TopEnd).rotate(10f), colors, onSongClick, tone = 0.14f)
         }
         songs.getOrNull(1)?.let { song ->
-            ShapedCover(song, shapes[1], 64.dp, Modifier.align(Alignment.CenterStart).offset(y = (-10).dp), onSongClick)
+            ShapedCover(song, shapes[1], 64.dp, Modifier.align(Alignment.CenterStart).offset(y = (-10).dp), colors, onSongClick, tone = 0.24f)
         }
         songs.getOrNull(2)?.let { song ->
-            ShapedCover(song, shapes[2], 82.dp, Modifier.align(Alignment.BottomEnd).offset(x = (-14).dp), onSongClick)
+            ShapedCover(song, shapes[2], 82.dp, Modifier.align(Alignment.BottomEnd).offset(x = (-14).dp), colors, onSongClick, tone = 0.19f)
         }
     }
 }
@@ -428,13 +431,19 @@ private fun ShapedCover(
     shape: androidx.compose.ui.graphics.Shape,
     size: Dp,
     modifier: Modifier,
-    onSongClick: (Song) -> Unit
+    colors: androidx.compose.material3.ColorScheme,
+    onSongClick: (Song) -> Unit,
+    /** How much of the card's text colour a cover-less shape takes: each shape its own, so overlapping ones stay apart. */
+    tone: Float = 0.14f,
 ) {
     SmartImage(
         model = song.albumArtUriString,
         contentDescription = song.title,
         shape = shape,
         targetSize = HomeCardThumbSize,
+        // Mod: without a cover the shape still shows, in the card's own colours.
+        placeHolderBackgroundColor = colors.onPrimaryContainer.copy(alpha = tone).compositeOver(colors.primaryContainer),
+        placeholderIconColor = colors.onPrimaryContainer.copy(alpha = 0.85f),
         modifier = modifier
             .size(size)
             .clip(shape)

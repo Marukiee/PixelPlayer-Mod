@@ -159,7 +159,8 @@ private fun PlaceholderContent(title: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            // Mod: a tonal tile in the player's own colours, with a light note, instead of a grey one.
+            .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center
     ) {
         Image(
@@ -168,7 +169,7 @@ private fun PlaceholderContent(title: String) {
             contentScale = ContentScale.Fit,
             modifier = Modifier.size(96.dp),
             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                MaterialTheme.colorScheme.onSurfaceVariant
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             ),
         )
     }

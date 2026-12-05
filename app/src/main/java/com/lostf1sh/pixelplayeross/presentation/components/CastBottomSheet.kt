@@ -445,7 +445,15 @@ fun CastBottomSheet(
                 val sheetTop = runCatching { sheetState.requireOffset() }.getOrNull()
                 rest != null && sheetTop != null && miniCopyTop(sheetTop, rest.top) < rest.top - 0.5f
             }
-            onDispose { miniPlayerLift.lifted = null }
+            miniPlayerLift.resting = {
+                val rest = miniPlayerRest()
+                val sheetTop = runCatching { sheetState.requireOffset() }.getOrNull()
+                rest != null && sheetTop != null && miniCopyTop(sheetTop, rest.top) >= rest.top - 0.5f
+            }
+            onDispose {
+                miniPlayerLift.lifted = null
+                miniPlayerLift.resting = null
+            }
         }
     }
 
@@ -729,12 +737,16 @@ private val PanelBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 /**
  * The real mini player asks this whether the copy above the connect panel has left its spot. Then the real one
  * hides, so it does not show in the gap between the copy and the panel's edge.
+ * [resting]: the copy lies on the real one (it has not left yet, or has come back down while the panel goes). Both show
+ * then, so the copy drops its shadow: two shadows on one spot looked darker until the panel was gone.
  */
 @Stable
 class MiniPlayerLift {
     var lifted by mutableStateOf<(() -> Boolean)?>(null)
+    var resting by mutableStateOf<(() -> Boolean)?>(null)
 
     fun isLifted(): Boolean = lifted?.invoke() == true
+    fun isResting(): Boolean = resting?.invoke() == true
 }
 
 /** A clip far larger than the sheet: Material's sheet always clips to its shape, and this lets the mini player out. */

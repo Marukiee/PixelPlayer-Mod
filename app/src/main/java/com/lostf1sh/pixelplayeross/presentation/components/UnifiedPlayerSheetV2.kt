@@ -919,6 +919,7 @@ fun UnifiedPlayerSheetV2(
                     playerViewModel = playerViewModel,
                     currentPositionProvider = positionToDisplayProvider,
                     onOutputClick = close,
+                    shadowShown = { !miniPlayerLift.isResting() },
                     onBodyClick = {
                         close()
                         if (currentSheetContentState == PlayerSheetState.COLLAPSED) playerViewModel.togglePlayerSheetState()

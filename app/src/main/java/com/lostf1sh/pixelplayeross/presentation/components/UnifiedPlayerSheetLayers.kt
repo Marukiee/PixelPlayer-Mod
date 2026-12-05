@@ -1,6 +1,5 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -63,13 +62,19 @@ internal fun MiniPlayerAbovePanel(
     currentPositionProvider: () -> Long,
     onOutputClick: () -> Unit,
     onBodyClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** False while it lies on the real mini player, which shows its own shadow there. Read while drawing. */
+    shadowShown: () -> Boolean = { true },
 ) {
     CompositionLocalProvider(LocalMaterialTheme provides scheme) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .shadow(elevation = 3.dp, shape = shape, clip = false)
+                .graphicsLayer {
+                    shadowElevation = if (shadowShown()) 3.dp.toPx() else 0f
+                    this.shape = shape
+                    clip = false
+                }
                 .background(scheme.primaryContainer, shape)
                 .clip(shape)
                 .clickable(

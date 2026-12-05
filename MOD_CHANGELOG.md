@@ -1,3 +1,6 @@
+- Nummers zonder hoes: een tonaal vlak met een licht nootje in de kleur van de kaart of de player, in plaats van een grijs nootje
+- Connect-paneel langzaam wegvegen: geen dubbele schaduw meer onder de mini player
+
 - Akkoorden: waar het blad een intro, solo of outro met alleen akkoorden speelt, maken de pauzebolletjes plaats voor dat stuk; het licht op vanaf de pauze
 
 - Akkoorden: een echt blad gaat altijd voor een automatisch gemaakt blad uit je akkoordenmap

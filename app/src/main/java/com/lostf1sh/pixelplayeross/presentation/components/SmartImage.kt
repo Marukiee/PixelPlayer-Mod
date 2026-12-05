@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
@@ -61,6 +63,8 @@ fun SmartImage(
     alpha: Float = 1f,
     placeholderModel: Any? = null,
     placeHolderBackgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    /** Mod: the note of a song without a cover; on a coloured card, pass that card's own colours for both. */
+    placeholderIconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onState: ((AsyncImagePainter.State) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -76,7 +80,7 @@ fun SmartImage(
                 drawableResId = placeholderResId,
                 contentDescription = contentDescription,
                 containerColor = placeHolderBackgroundColor,
-                iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconColor = placeholderIconColor,
                 alpha = alpha
             )
         } else {
@@ -158,7 +162,7 @@ fun SmartImage(
                             drawableResId = placeholderResId,
                             contentDescription = contentDescription,
                             containerColor = placeHolderBackgroundColor,
-                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconColor = placeholderIconColor,
                             alpha = alpha
                         )
                     }
@@ -169,23 +173,27 @@ fun SmartImage(
                         drawableResId = if (state is AsyncImagePainter.State.Error) errorResId else placeholderResId,
                         contentDescription = contentDescription,
                         containerColor = placeHolderBackgroundColor,
-                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconColor = placeholderIconColor,
                         alpha = alpha
                     )
                 }
             }
         }
     } else {
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            modifier = clippedModifier,
-            contentScale = contentScale,
-            colorFilter = colorFilter,
-            alpha = alpha,
-            placeholder = painterResource(placeholderResId),
-            error = painterResource(errorResId)
-        )
+        // Mod: Coil keeps the placeholder it showed until the next load, so new colours (another theme, another
+        // song's colours) start the image anew; it comes from the memory cache.
+        key(placeHolderBackgroundColor, placeholderIconColor) {
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                modifier = clippedModifier,
+                contentScale = contentScale,
+                colorFilter = colorFilter,
+                alpha = alpha,
+                placeholder = placeholderPainter(placeholderResId, placeHolderBackgroundColor, placeholderIconColor),
+                error = placeholderPainter(errorResId, placeHolderBackgroundColor, placeholderIconColor)
+            )
+        }
     }
 }
 
@@ -244,6 +252,37 @@ private fun handleDirectModel(
             data
         }
         else -> null
+    }
+}
+
+/**
+ * Mod: a song without a cover shows a tonal tile with a light note, as the other placeholders here do, instead of the
+ * bare note in the theme's dark grey outline colour (dull on a coloured card in dark mode). Other drawables stay as
+ * they are.
+ */
+@Composable
+private fun placeholderPainter(@DrawableRes resId: Int, container: Color, tint: Color): Painter {
+    val icon = painterResource(resId)
+    if (resId != R.drawable.ic_music_placeholder) return icon
+    return remember(icon, container, tint) { NotePlaceholderPainter(icon, container, tint) }
+}
+
+private class NotePlaceholderPainter(
+    private val icon: Painter,
+    private val container: Color,
+    private val tint: Color,
+) : Painter() {
+    // No size of its own: it fills the image's bounds, which the image's shape clips.
+    override val intrinsicSize: androidx.compose.ui.geometry.Size get() = androidx.compose.ui.geometry.Size.Unspecified
+
+    override fun androidx.compose.ui.graphics.drawscope.DrawScope.onDraw() {
+        drawRect(container)
+        val side = (minOf(size.width, size.height) * 0.46f).coerceAtMost(96.dp.toPx())
+        val left = (size.width - side) / 2f
+        val top = (size.height - side) / 2f
+        translate(left, top) {
+            with(icon) { draw(androidx.compose.ui.geometry.Size(side, side), colorFilter = ColorFilter.tint(tint)) }
+        }
     }
 }
 

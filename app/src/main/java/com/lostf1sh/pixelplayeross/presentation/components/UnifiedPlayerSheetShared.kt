@@ -2,6 +2,7 @@
 
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
@@ -111,6 +112,9 @@ internal fun MiniPlayerContentInternal(
                     contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
                     shape = CircleShape,
                     targetSize = Size(150, 150),
+                    placeHolderBackgroundColor = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.14f)
+                        .compositeOver(LocalMaterialTheme.current.primaryContainer),
+                    placeholderIconColor = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.85f),
                     modifier = Modifier.size(44.dp)
                 )
             }
