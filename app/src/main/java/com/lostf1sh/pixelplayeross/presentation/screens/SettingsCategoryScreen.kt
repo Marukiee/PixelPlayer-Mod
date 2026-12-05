@@ -729,48 +729,35 @@ fun SettingsCategoryScreen(
                         SettingsCategory.APPEARANCE -> {
                             val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
 
-                            SettingsSubsection(title = stringResource(R.string.setcat_global_theme)) {
+                            // Mod: the same look and names as the other apps (Mark, 2026-12-05): light or dark, pure black, colour and language
+                            // first; the rest in fewer groups.
+                            SettingsSubsection(title = stringResource(R.string.settings_look_section)) {
                                 ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_app_language_label),
-                                    description = stringResource(R.string.setcat_app_language_desc),
-                                    options = AppLanguage.getLanguageOptions(context),
-                                    selectedKey = uiState.appLanguageTag,
-                                    onSelectionChanged = {
-                                        settingsViewModel.setAppLanguage(it)
-                                        (context as? Activity)?.recreate()
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_app_language", highlightKey)
-                                )
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_app_theme_label),
-                                    description = stringResource(R.string.setcat_app_theme_desc),
+                                    label = stringResource(R.string.settings_light_or_dark),
+                                    description = stringResource(R.string.settings_light_or_dark_desc),
                                     options = mapOf(
-                                        AppThemeMode.LIGHT to stringResource(R.string.setcat_theme_light),
-                                        AppThemeMode.DARK to stringResource(R.string.setcat_theme_dark),
-                                        AppThemeMode.FOLLOW_SYSTEM to stringResource(R.string.setcat_theme_follow_system)
+                                        AppThemeMode.LIGHT to stringResource(R.string.settings_theme_light),
+                                        AppThemeMode.DARK to stringResource(R.string.settings_theme_dark),
+                                        AppThemeMode.FOLLOW_SYSTEM to stringResource(R.string.settings_theme_system)
                                     ),
                                     selectedKey = uiState.appThemeMode,
                                     onSelectionChanged = { settingsViewModel.setAppThemeMode(it) },
                                     leadingIcon = { Icon(Icons.Outlined.LightMode, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_app_theme", highlightKey)
                                 )
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_theme_preset_label),
-                                    description = stringResource(R.string.setcat_theme_preset_desc),
-                                    options = mapOf(
-                                        ThemePreset.DEFAULT to stringResource(R.string.setcat_theme_preset_default),
-                                        ThemePreset.AMOLED to stringResource(R.string.setcat_theme_preset_amoled)
-                                    ),
-                                    selectedKey = uiState.themePreset,
-                                    onSelectionChanged = { settingsViewModel.setThemePreset(it) },
+                                // Mod: as in the other apps, one switch for a black background in dark (was "Theme preset: Default / AMOLED").
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.settings_pure_black),
+                                    subtitle = stringResource(R.string.settings_pure_black_desc),
+                                    checked = uiState.themePreset == ThemePreset.AMOLED,
+                                    onCheckedChange = { settingsViewModel.setThemePreset(if (it) ThemePreset.AMOLED else ThemePreset.DEFAULT) },
                                     leadingIcon = { Icon(Icons.Outlined.Contrast, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_theme_preset", highlightKey)
                                 )
                                 // Mod: the colours of the whole app, livelier than Android's calm wallpaper palette.
                                 val appPalette by settingsViewModel.appPalette.collectAsStateWithLifecycle()
                                 ThemeSelectorItem(
-                                    label = stringResource(R.string.settings_app_palette_title),
+                                    label = stringResource(R.string.settings_colour),
                                     description = stringResource(R.string.settings_app_palette_desc),
                                     options = linkedMapOf(
                                         com.lostf1sh.pixelplayeross.data.preferences.AppPalette.WALLPAPER to stringResource(R.string.settings_app_palette_wallpaper),
@@ -783,25 +770,26 @@ fun SettingsCategoryScreen(
                                     onSelectionChanged = { settingsViewModel.setAppPalette(it) },
                                     leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_system_font_title),
-                                    subtitle = stringResource(R.string.setcat_system_font_subtitle),
-                                    checked = uiState.interfaceAppearance.useSystemFont,
-                                    onCheckedChange = settingsViewModel::setUseSystemFont,
-                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_system_font", highlightKey)
-                                )
+                            }
+
+                            SettingsSubsection(title = stringResource(R.string.settings_language)) {
                                 ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_interface_scale_title),
-                                    description = stringResource(R.string.setcat_interface_scale_subtitle),
-                                    options = InterfaceAppearance.scaleOptions.associate {
-                                        it.toString() to stringResource(R.string.setcat_interface_scale_percent, it)
+                                    label = stringResource(R.string.settings_language),
+                                    description = stringResource(R.string.settings_language_desc),
+                                    // Mod: "System" as in the other apps, not "System default".
+                                    options = AppLanguage.getLanguageOptions(context)
+                                        .mapValues { (tag, label) -> if (tag == AppLanguage.SYSTEM.tag) stringResource(R.string.settings_theme_system) else label },
+                                    selectedKey = uiState.appLanguageTag,
+                                    onSelectionChanged = {
+                                        settingsViewModel.setAppLanguage(it)
+                                        (context as? Activity)?.recreate()
                                     },
-                                    selectedKey = uiState.interfaceAppearance.scalePercent.toString(),
-                                    onSelectionChanged = { it.toIntOrNull()?.let(settingsViewModel::setInterfaceScale) },
-                                    leadingIcon = { Icon(Icons.Rounded.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_interface_scale", highlightKey)
+                                    leadingIcon = { Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_app_language", highlightKey)
                                 )
+                            }
+
+                            SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
                                 SwitchSettingItem(
                                     title = stringResource(R.string.setcat_global_now_playing_theme_title),
                                     subtitle = stringResource(R.string.setcat_global_now_playing_theme_subtitle),
@@ -810,25 +798,6 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_global_now_playing_theme", highlightKey)
                                 )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_smooth_corners_title),
-                                    subtitle = stringResource(R.string.setcat_smooth_corners_subtitle),
-                                    checked = useSmoothCorners,
-                                    onCheckedChange = settingsViewModel::setUseSmoothCorners,
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_rounded_corner_24), null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_smooth_corners", highlightKey)
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_show_scrollbar_title),
-                                    subtitle = stringResource(R.string.setcat_show_scrollbar_subtitle),
-                                    checked = uiState.showScrollbar,
-                                    onCheckedChange = { settingsViewModel.setShowScrollbar(it) },
-                                    leadingIcon = { Icon(Icons.Rounded.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_show_scrollbar", highlightKey)
-                                )
-                            }
-
-                            SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_player_theme_label),
                                     description = stringResource(R.string.setcat_player_theme_desc),
@@ -896,7 +865,7 @@ fun SettingsCategoryScreen(
                                 )
                             }
 
-                            SettingsSubsection(title = stringResource(R.string.setcat_home_collage)) {
+                            SettingsSubsection(title = stringResource(R.string.settings_home_navigation_section)) {
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_collage_pattern_label),
                                     description = stringResource(R.string.setcat_collage_pattern_desc),
@@ -916,9 +885,6 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_shuffle_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_collage_auto_rotate", highlightKey)
                                 )
-                            }
-
-                            SettingsSubsection(title = stringResource(R.string.setcat_navigation_bar)) {
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_navbar_style_label),
                                     description = stringResource(R.string.setcat_navbar_style_desc),
@@ -952,6 +918,49 @@ fun SettingsCategoryScreen(
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     onClick = { navController.navigateSafely(Screen.NavBarCrRad.createRoute()) }
                                 )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_default_tab_label),
+                                    description = stringResource(R.string.setcat_default_tab_desc),
+                                    options = mapOf(
+                                        LaunchTab.HOME to stringResource(R.string.tab_home),
+                                        LaunchTab.SEARCH to stringResource(R.string.search),
+                                        LaunchTab.LIBRARY to stringResource(R.string.tab_library),
+                                    ),
+                                    selectedKey = uiState.launchTab,
+                                    onSelectionChanged = { settingsViewModel.setLaunchTab(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.tab_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_default_tab", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_library_navigation_label),
+                                    description = stringResource(R.string.setcat_library_navigation_desc),
+                                    options = mapOf(
+                                        LibraryNavigationMode.TAB_ROW to stringResource(R.string.setcat_library_nav_tab_row),
+                                        LibraryNavigationMode.COMPACT_PILL to stringResource(R.string.setcat_library_nav_compact_pill)
+                                    ),
+                                    selectedKey = uiState.libraryNavigationMode,
+                                    onSelectionChanged = { settingsViewModel.setLibraryNavigationMode(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_library_navigation", highlightKey)
+                                )
+                                // Mod: the order of the library tabs, moved here from a button in the library.
+                                var showReorderLibraryTabs by remember { mutableStateOf(false) }
+                                SettingsItem(
+                                    title = stringResource(R.string.library_menu_reorder_tabs),
+                                    subtitle = stringResource(R.string.settings_library_tabs_order_subtitle),
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { showReorderLibraryTabs = true }
+                                )
+                                if (showReorderLibraryTabs) {
+                                    val libraryTabs by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
+                                    com.lostf1sh.pixelplayeross.presentation.components.ReorderTabsSheet(
+                                        tabs = libraryTabs,
+                                        onReorder = { newOrder -> playerViewModel.saveLibraryTabsOrder(newOrder) },
+                                        onReset = { playerViewModel.resetLibraryTabsOrder() },
+                                        onDismiss = { showReorderLibraryTabs = false }
+                                    )
+                                }
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_lyrics_screen)) {
@@ -1011,52 +1020,44 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(
-                                title = stringResource(R.string.setcat_app_navigation_section),
+                                title = stringResource(R.string.settings_text_details_section),
                                 addBottomSpace = false
                             ) {
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_default_tab_label),
-                                    description = stringResource(R.string.setcat_default_tab_desc),
-                                    options = mapOf(
-                                        LaunchTab.HOME to stringResource(R.string.tab_home),
-                                        LaunchTab.SEARCH to stringResource(R.string.search),
-                                        LaunchTab.LIBRARY to stringResource(R.string.tab_library),
-                                    ),
-                                    selectedKey = uiState.launchTab,
-                                    onSelectionChanged = { settingsViewModel.setLaunchTab(it) },
-                                    leadingIcon = { Icon(painterResource(R.drawable.tab_24), null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_default_tab", highlightKey)
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_system_font_title),
+                                    subtitle = stringResource(R.string.setcat_system_font_subtitle),
+                                    checked = uiState.interfaceAppearance.useSystemFont,
+                                    onCheckedChange = settingsViewModel::setUseSystemFont,
+                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_system_font", highlightKey)
                                 )
                                 ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_library_navigation_label),
-                                    description = stringResource(R.string.setcat_library_navigation_desc),
-                                    options = mapOf(
-                                        LibraryNavigationMode.TAB_ROW to stringResource(R.string.setcat_library_nav_tab_row),
-                                        LibraryNavigationMode.COMPACT_PILL to stringResource(R.string.setcat_library_nav_compact_pill)
-                                    ),
-                                    selectedKey = uiState.libraryNavigationMode,
-                                    onSelectionChanged = { settingsViewModel.setLibraryNavigationMode(it) },
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_library_navigation", highlightKey)
+                                    label = stringResource(R.string.setcat_interface_scale_title),
+                                    description = stringResource(R.string.setcat_interface_scale_subtitle),
+                                    options = InterfaceAppearance.scaleOptions.associate {
+                                        it.toString() to stringResource(R.string.setcat_interface_scale_percent, it)
+                                    },
+                                    selectedKey = uiState.interfaceAppearance.scalePercent.toString(),
+                                    onSelectionChanged = { it.toIntOrNull()?.let(settingsViewModel::setInterfaceScale) },
+                                    leadingIcon = { Icon(Icons.Rounded.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_interface_scale", highlightKey)
                                 )
-                                // Mod: the order of the library tabs, moved here from a button in the library.
-                                var showReorderLibraryTabs by remember { mutableStateOf(false) }
-                                SettingsItem(
-                                    title = stringResource(R.string.library_menu_reorder_tabs),
-                                    subtitle = stringResource(R.string.settings_library_tabs_order_subtitle),
-                                    leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    onClick = { showReorderLibraryTabs = true }
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_smooth_corners_title),
+                                    subtitle = stringResource(R.string.setcat_smooth_corners_subtitle),
+                                    checked = useSmoothCorners,
+                                    onCheckedChange = settingsViewModel::setUseSmoothCorners,
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_rounded_corner_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_smooth_corners", highlightKey)
                                 )
-                                if (showReorderLibraryTabs) {
-                                    val libraryTabs by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
-                                    com.lostf1sh.pixelplayeross.presentation.components.ReorderTabsSheet(
-                                        tabs = libraryTabs,
-                                        onReorder = { newOrder -> playerViewModel.saveLibraryTabsOrder(newOrder) },
-                                        onReset = { playerViewModel.resetLibraryTabsOrder() },
-                                        onDismiss = { showReorderLibraryTabs = false }
-                                    )
-                                }
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_show_scrollbar_title),
+                                    subtitle = stringResource(R.string.setcat_show_scrollbar_subtitle),
+                                    checked = uiState.showScrollbar,
+                                    onCheckedChange = { settingsViewModel.setShowScrollbar(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.UnfoldMore, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_show_scrollbar", highlightKey)
+                                )
                             }
                         }
                         SettingsCategory.PLAYBACK -> {

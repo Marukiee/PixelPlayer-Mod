@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: Appearance genoemd zoals in de andere apps -->
+    <string name="settings_look_section">Uiterlijk</string>
+    <string name="settings_light_or_dark">Licht of donker</string>
+    <string name="settings_light_or_dark_desc">Systeem volgt je telefoon</string>
+    <string name="settings_theme_system">Systeem</string>
+    <string name="settings_pure_black">Puur zwart</string>
+    <string name="settings_pure_black_desc">Bespaart batterij op een OLED-scherm</string>
+    <string name="settings_colour">Kleur</string>
+    <string name="settings_language">Taal</string>
+    <string name="settings_language_desc">De taal van de app</string>
+    <string name="settings_home_navigation_section">Home en navigatie</string>
+    <string name="settings_text_details_section">Tekst en details</string>
+    <string name="settings_category_appearance_title">Uiterlijk en taal</string>
+    <string name="settings_category_appearance_subtitle">Licht of donker, kleur en taal</string>
+    <string name="settings_theme_light">Licht</string>
+    <string name="settings_theme_dark">Donker</string>
+</resources>

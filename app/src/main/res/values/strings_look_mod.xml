@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: Appearance named as in the other apps -->
+    <string name="settings_look_section">Appearance</string>
+    <string name="settings_light_or_dark">Light or dark</string>
+    <string name="settings_light_or_dark_desc">System follows your phone</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_pure_black">Pure black</string>
+    <string name="settings_pure_black_desc">Saves battery on an OLED screen</string>
+    <string name="settings_colour">Colour</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_desc">The language of the app</string>
+    <string name="settings_home_navigation_section">Home and navigation</string>
+    <string name="settings_text_details_section">Text and details</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+</resources>

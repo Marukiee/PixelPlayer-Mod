@@ -1,3 +1,7 @@
+- Instellingen: Appearance heet nu Look and language, met Light or dark, Pure black, Colour en Language bovenaan, net als in Drip en Tandem
+- Your artists this week: weer foto's van de artiesten; Deezer staat standaard aan, en anders komt de foto van je Navidrome-server of een albumhoes van de artiest
+- Onboarding: de volgende-knop draait niet meer rond
+
 - Akkoorden: een regel met x2, (x3) of 2x blijft een akkoordregel; de herhaling staat klein achter het laatste akkoord
 - Edit chords: de capo stel je in met dezelfde pil als boven de songtekst, en hij blijft bij opslaan bewaard
 - Sorteren: het paneel wordt niet meer schermvullend, en Primary en Secondary schuiven soepel open bij Advanced sorting

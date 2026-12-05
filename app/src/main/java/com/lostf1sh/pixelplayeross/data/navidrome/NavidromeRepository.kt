@@ -774,6 +774,22 @@ class NavidromeRepository @Inject constructor(
     }
 
     /**
+     * Mod: the image the server has for an artist, found by name (its own, or one its agents fetched): for the home page
+     * when the phone has no photo. Only reads; null when not logged in or the server has no such artist.
+     */
+    suspend fun findArtistImageUrl(name: String, size: Int = 500): String? = withContext(Dispatchers.IO) {
+        if (!_isLoggedInFlow.value || name.isBlank()) return@withContext null
+        val result = api.search3(name, artistCount = 5, albumCount = 0, songCount = 0).getOrNull()
+            ?.optJSONObject("searchResult3")?.optJSONArray("artist") ?: return@withContext null
+        val wanted = com.lostf1sh.pixelplayeross.data.chords.foldWords(name)
+        (0 until result.length()).asSequence()
+            .mapNotNull { result.optJSONObject(it) }
+            .firstOrNull { com.lostf1sh.pixelplayeross.data.chords.foldWords(it.optString("name")) == wanted }
+            ?.optString("coverArt")?.takeIf { it.isNotBlank() }
+            ?.let { api.getCoverArtUrl(it, size) }
+    }
+
+    /**
      * Get lyrics for a song.
      */
     suspend fun getLyrics(songId: String): Result<String> {

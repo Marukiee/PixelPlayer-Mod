@@ -2476,7 +2476,6 @@ fun SetupBottomBar(
     isFinishButtonEnabled: Boolean
 ) {
     val morphAnimationSpec = tween<Float>(durationMillis = 600, easing = FastOutSlowInEasing)
-    val rotationAnimationSpec = tween<Float>(durationMillis = 900, easing = FastOutSlowInEasing)
 
     val targetShapeValues = when (pagerState.currentPage % 3) {
         0 -> listOf(50f, 50f, 50f, 50f)
@@ -2489,11 +2488,8 @@ fun SetupBottomBar(
     val animatedBottomStart by animateFloatAsState(targetShapeValues[2], morphAnimationSpec, label = "BottomStart")
     val animatedBottomEnd by animateFloatAsState(targetShapeValues[3], morphAnimationSpec, label = "BottomEnd")
 
-    val animatedRotation by animateFloatAsState(
-        targetValue = pagerState.currentPage * 360f,
-        animationSpec = rotationAnimationSpec,
-        label = "Rotation"
-    )
+    // Mod: the button keeps still from page to page (Mark: it turning round each time was not nice); only its corners
+    // change shape.
 
     val shape = RoundedCornerShape(
         topEnd = 38.dp,
@@ -2597,11 +2593,9 @@ fun SetupBottomBar(
                     containerColor = containerColor,
                     contentColor = contentColor,
                     modifier = Modifier
-                        .rotate(animatedRotation)
                         .padding(end = 0.dp)
                 ) {
                     AnimatedContent(
-                        modifier = Modifier.rotate(-animatedRotation),
                         targetState = pagerState.currentPage < pagerState.pageCount - 1,
                         transitionSpec = {
                             ContentTransform(

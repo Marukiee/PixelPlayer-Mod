@@ -841,7 +841,7 @@ constructor(
 
     val externalArtistImagesEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] ?: false
+                preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] ?: true // Mod: on unless turned off (Mark, 2026-12-05)
             }.distinctUntilChanged()
 
     suspend fun setExternalArtistImagesEnabled(enabled: Boolean) {

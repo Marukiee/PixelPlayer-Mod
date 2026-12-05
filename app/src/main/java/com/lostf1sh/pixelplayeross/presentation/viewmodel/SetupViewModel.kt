@@ -43,7 +43,7 @@ data class SetupUiState(
     val navBarStyle: String = "default",
     val navBarCornerRadius: Int = 28,
     val externalLyricsEnabled: Boolean = false,
-    val externalArtistImagesEnabled: Boolean = false,
+    val externalArtistImagesEnabled: Boolean = true,
     val alarmsPermissionGranted: Boolean = false,
     val appThemeMode: String = AppThemeMode.DARK,
     val isInspectingBackup: Boolean = false,

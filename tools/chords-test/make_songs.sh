@@ -43,6 +43,13 @@ LRC
 tone 220 "Night Signal" "Kestrel Bay" "Harbour Lights" "Night Signal"
 tone 330 "Paper Lanterns" "Odile Brandt Trio" "Blue Hour" "Paper Lanterns"
 tone 294 "Lantern Light" "Odile Brandt Trio" "Blue Hour" "Lantern Light"
+# A plain made-up cover on the Blue Hour songs, for places that fall back to an album cover (an artist without a photo).
+ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=c=0x3a6ea5:s=300x300" -frames:v 1 "$OUT/music/blue-hour.png"
+for song in "Paper Lanterns" "Lantern Light"; do
+  ffmpeg -nostdin -loglevel error -y -i "$OUT/music/$song.flac" -i "$OUT/music/blue-hour.png" -map 0:a -map 1 -c copy \
+    -disposition:v attached_pic "$OUT/music/$song.cover.flac" && mv "$OUT/music/$song.cover.flac" "$OUT/music/$song.flac"
+done
+rm -f "$OUT/music/blue-hour.png"
 cat > "$OUT/chords/Odile Brandt Trio, Lantern Light.cho" <<'CHO'
 {title: Lantern Light}
 {artist: Odile Brandt Trio}

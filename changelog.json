@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.8.0-mod.51",
+    "en": {
+      "new": [
+        "Settings: Look and language",
+        "Deezer artist photos on by default"
+      ],
+      "fixed": [
+        "Artist photos back on Home",
+        "Onboarding button no longer spins"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Instellingen: Look and language",
+        "Deezer-artiestfoto's standaard aan"
+      ],
+      "fixed": [
+        "Artiestfoto's terug op Home",
+        "Onboardingknop draait niet meer"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.50",
     "en": {
       "new": [

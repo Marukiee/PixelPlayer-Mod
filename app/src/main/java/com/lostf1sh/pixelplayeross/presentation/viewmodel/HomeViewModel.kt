@@ -31,7 +31,8 @@ import kotlin.random.Random
 class HomeViewModel @Inject constructor(
     private val musicDao: MusicDao,
     private val musicRepository: MusicRepository,
-    private val artistImageRepository: ArtistImageRepository
+    private val artistImageRepository: ArtistImageRepository,
+    private val navidromeRepository: com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
 ) : ViewModel() {
 
     data class HomeArtist(
@@ -106,8 +107,33 @@ class HomeViewModel @Inject constructor(
             _topArtists.value = _topArtists.value.map { artist ->
                 found[artist.name]?.takeIf { it.isNotBlank() }?.let { artist.copy(imageModel = it) } ?: artist
             }
+            // Mod (Mark, 2026-12-05): no photo yet (Deezer off, or nothing found): the image from the Navidrome server,
+            // and only when there really is nothing, the cover of one of the artist's own albums. Never a bare letter
+            // when there is something to show.
+            val stillMissing = _topArtists.value.filter { it.imageModel == null }
+            if (stillMissing.isEmpty()) return@launch
+            val fallback = withContext(Dispatchers.IO) {
+                stillMissing.map { artist ->
+                    async {
+                        val name = firstArtistName(artist.name) ?: artist.name
+                        artist.name to (runCatching { navidromeRepository.findArtistImageUrl(name) }.getOrNull()
+                            ?: artist.artistId?.let { id -> albumCoverOf(id) })
+                    }
+                }.awaitAll().toMap()
+            }
+            if (resolvedArtistSummaries != top) return@launch
+            _topArtists.value = _topArtists.value.map { artist ->
+                fallback[artist.name]?.takeIf { it.isNotBlank() }?.let { artist.copy(imageModel = it) } ?: artist
+            }
         }
     }
+
+    /** The cover of one of the artist's songs, the one most of their songs share (their main album). */
+    private suspend fun albumCoverOf(artistId: Long): String? =
+        musicDao.getSongsForArtistList(artistId)
+            .mapNotNull { it.toSong().albumArtUriString?.takeIf { uri -> uri.isNotBlank() } }
+            .groupingBy { it }.eachCount()
+            .maxByOrNull { it.value }?.key
 
     suspend fun songsForGenre(genre: String): List<Song> =
         withContext(Dispatchers.IO) {
