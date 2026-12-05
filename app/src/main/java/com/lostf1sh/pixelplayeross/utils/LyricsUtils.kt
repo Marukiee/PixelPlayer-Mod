@@ -797,7 +797,7 @@ object LyricsUtils {
         }
 
         return if (isSynced && syncedLines.isNotEmpty()) {
-            val sortedSyncedLines = syncedLines.sortedBy { it.time }
+            val sortedSyncedLines = mendLostBreaks(syncedLines.sortedBy { it.time })
             val pairedLines = pairTranslationLines(sortedSyncedLines).map { line ->
                 line.copy(romanization = MultiLangRomanizer.romanizeLine(line.line, entireLyricsHasKana))
             }
@@ -811,8 +811,64 @@ object LyricsUtils {
             }
             Lyrics(synced = pairedLines, plain = plainVersion)
         } else {
-            Lyrics(plain = plainLines)
+            Lyrics(plain = mendLostBreaksPlain(plainLines))
         }
+    }
+
+    /**
+     * Mod: lines whose break got lost in the source put apart again, such as "Paper boats along the harbourNeon fading
+     * into blue" in the lyrics inside a file (Mark, 2026-12-05; the same rule as the companion app). A small letter
+     * right before a capital splits a line only when one half is a line of its own elsewhere in the song, so a name such
+     * as McCartney stays whole. The second half starts at its first timed word, or halfway to the next line.
+     */
+    internal fun mendLostBreaks(lines: List<SyncedLine>): List<SyncedLine> {
+        val known = lines.map { foldedLine(it.line) }.filter { it.isNotEmpty() }.toSet()
+        if (known.isEmpty()) return lines
+        val out = ArrayList<SyncedLine>(lines.size)
+        lines.forEachIndexed { i, line ->
+            val cut = lostBreak(line.line, known)
+            if (cut == null) { out += line; return@forEachIndexed }
+            val first = line.line.substring(0, cut).trim()
+            val second = line.line.substring(cut).trim()
+            val words = line.words
+            if (words.isNullOrEmpty()) {
+                val next = lines.drop(i + 1).firstOrNull { it.time > line.time }?.time
+                val time = if (next != null) (line.time + next) / 2 else line.time + 2_000
+                out += line.copy(line = first)
+                out += SyncedLine(time = time, line = second, voice = line.voice)
+            } else {
+                // Word timings: cut between the words, and only where a timed word starts.
+                var length = 0
+                val at = words.indexOfFirst { word -> (length >= cut).also { length += word.word.length } }
+                if (at <= 0 || words.take(at).sumOf { it.word.length } != cut) { out += line; return@forEachIndexed }
+                out += line.copy(line = first, words = words.take(at))
+                out += SyncedLine(
+                    time = words[at].time, line = second,
+                    words = listOf(words[at].copy(startsNewWord = true)) + words.drop(at + 1), voice = line.voice
+                )
+            }
+        }
+        return if (out.size == lines.size) lines else out
+    }
+
+    /** The same for lyrics without times. */
+    internal fun mendLostBreaksPlain(lines: List<String>): List<String> {
+        val known = lines.map { foldedLine(it) }.filter { it.isNotEmpty() }.toSet()
+        return lines.flatMap { line ->
+            val cut = lostBreak(line, known) ?: return@flatMap listOf(line)
+            listOf(line.substring(0, cut).trim(), line.substring(cut).trim())
+        }
+    }
+
+    private fun foldedLine(text: String) = com.lostf1sh.pixelplayeross.data.chords.foldWords(text).joinToString(" ")
+
+    /** Where a lost line break is in a line: a small letter before a capital, with one half a line elsewhere. */
+    private fun lostBreak(text: String, known: Set<String>): Int? {
+        for (i in 1 until text.length) {
+            if (!text[i - 1].isLowerCase() || !text[i].isUpperCase()) continue
+            if (foldedLine(text.substring(0, i)) in known || foldedLine(text.substring(i)) in known) return i
+        }
+        return null
     }
 
     /** Splits a leading `vN:` singer prefix off a line body, keeping a word tag that came before it. */
@@ -1037,7 +1093,7 @@ object LyricsUtils {
 
         if (syncedLines.isEmpty()) return Lyrics(plain = emptyList(), synced = emptyList())
 
-        val sorted = syncedLines.sortedBy { it.time }
+        val sorted = mendLostBreaks(syncedLines.sortedBy { it.time })
         val paired = pairTranslationLines(sorted)
         val plainVersion = paired.map { it.line }
         return Lyrics(synced = paired, plain = plainVersion, areFromRemote = false)

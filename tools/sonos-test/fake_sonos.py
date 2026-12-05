@@ -8,8 +8,12 @@ and logged as JSON lines.
 Timing is measured on a real speaker: calls take 12 to 90 ms, and Play or a track Seek
 during playback gives TRANSITIONING before PLAYING. A Pause is accepted during
 TRANSITIONING and takes effect at once. See README.md for how to run it.
+
+FAKE_SONOS_OTHERS=1: other apps play on two rooms, for Connect's "what plays here" and Keep playing this. Bedroom
+plays its own Sonos queue of four made-up songs (playing, loops), Kitchen a paused made-up Spotify song. Covers are
+plain coloured squares at /art/<n>.png. Living room stays free for PixelPlayer.
 """
-import json, os
+import json, os, struct, zlib
 import random
 import sys
 import threading
@@ -19,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape
 
 LOG = sys.argv[1] if len(sys.argv) > 1 else "fake_sonos.log"
-HOST = "127.0.0.1"
+HOST = os.environ.get("FAKE_SONOS_HOST", "127.0.0.1")  # 10.0.2.2: the emulator reaches the Mac directly
 LOCK = threading.RLock()
 
 SPEAKERS = {
@@ -31,6 +35,39 @@ for port, sp in SPEAKERS.items():
     sp.update(port=port, coordinator=sp["uuid"], volume=20 + port - 1400,
               uri="", queue=[], track=0, state="STOPPED", pos=0.0, started=None, mode="NORMAL")
 BY_UUID = {sp["uuid"]: sp for sp in SPEAKERS.values()}
+
+OTHER_SONGS = [("Night Signal", "Kestrel Bay", "Harbour Lights"), ("Paper Lanterns", "Odile Brandt Trio", "Blue Hour"),
+               ("Salt & Smoke", "Ruby Ash", "Copper Moon"), ("Lantern Light", "Odile Brandt Trio", "Blue Hour")]
+
+
+def didl(title, artist, album, art):
+    return ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+            'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+            '<item id="-1" parentID="-1"><dc:title>%s</dc:title><dc:creator>%s</dc:creator><upnp:album>%s</upnp:album>'
+            '<upnp:albumArtURI>%s</upnp:albumArtURI><upnp:class>object.item.audioItem.musicTrack</upnp:class></item></DIDL-Lite>'
+            % (escape(title), escape(artist), escape(album), escape(art)))
+
+
+if os.environ.get("FAKE_SONOS_OTHERS"):
+    bed = SPEAKERS[1402]
+    bed.update(uri="x-rincon-queue:%s#0" % bed["uuid"], state="PLAYING", started=time.time(), pos=30000.0,
+               queue=[{"title": t, "uri": "x-file-cifs://nas/music/%d.flac" % (n + 1), "duration": 180000,
+                       "meta": didl(t, ar, al, "/art/%d.png" % (n + 1))} for n, (t, ar, al) in enumerate(OTHER_SONGS)])
+    kitchen = SPEAKERS[1401]
+    kitchen.update(uri="x-sonos-vli:%s:2,spotify:made-up" % kitchen["uuid"], state="PAUSED_PLAYBACK", pos=64000.0,
+                   now={"title": "Copper Moon", "uri": "x-sonos-spotify:spotify%3atrack%3amadeup?sid=9", "duration": 200000,
+                        "meta": didl("Copper Moon", "Ruby Ash", "Copper Moon", "/art/9.png")})
+
+
+def png(n):
+    """A plain coloured 64 px square, so each made-up song has its own cover."""
+    colours = [(196, 92, 60), (60, 120, 196), (90, 160, 90), (170, 90, 170), (200, 170, 60), (80, 80, 80),
+               (60, 170, 170), (210, 120, 150), (30, 185, 84)]
+    r, g, b = colours[(n - 1) % len(colours)]
+    raw = b"".join(b"\x00" + bytes((r, g, b)) * 64 for _ in range(64))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 def log(entry):
@@ -85,14 +122,14 @@ def position(sp):
 def tick(sp):
     """Advances the simulated playback past finished tracks."""
     settle(sp)
-    while sp["state"] == "PLAYING" and sp["queue"]:
+    while sp["state"] == "PLAYING" and sp["queue"] and sp["uri"].startswith("x-rincon-queue:"):
         dur = sp["queue"][sp["track"]]["duration"]
         p = position(sp)
         if p < dur:
             return
         overshoot = p - dur
-        if sp["track"] + 1 < len(sp["queue"]):
-            sp["track"] += 1
+        if sp["track"] + 1 < len(sp["queue"]) or (os.environ.get("FAKE_SONOS_OTHERS") and sp["port"] == 1402):
+            sp["track"] = (sp["track"] + 1) % len(sp["queue"])
             sp["pos"], sp["started"] = 0.0, time.time() - overshoot / 1000
             log({"event": "auto_next", "track": sp["track"] + 1})
         else:
@@ -135,8 +172,10 @@ def av_transport(sp, action, a):
     if action == "GetPositionInfo":
         q = sp["queue"]
         cur = q[sp["track"]] if q and sp["uri"].startswith("x-rincon-queue:") else None
+        if cur is None and sp.get("now") and not sp["uri"].startswith("x-rincon-queue:"):
+            cur = sp["now"]  # another app's song (FAKE_SONOS_OTHERS)
         return {"Track": str(sp["track"] + 1 if cur else 0), "TrackDuration": hms(cur["duration"]) if cur else "0:00:00",
-                "TrackMetaData": "", "TrackURI": cur["uri"] if cur else "", "RelTime": hms(position(sp)),
+                "TrackMetaData": cur.get("meta", "") if cur else "", "TrackURI": cur["uri"] if cur else "", "RelTime": hms(position(sp)),
                 "AbsTime": "NOT_IMPLEMENTED", "RelCount": "2147483647", "AbsCount": "2147483647"}
     if action == "GetMediaInfo":
         return {"NrTracks": str(len(sp["queue"])), "MediaDuration": "NOT_IMPLEMENTED", "CurrentURI": sp["uri"],
@@ -221,6 +260,12 @@ def av_transport(sp, action, a):
         sp["track"] += 1
         set_pos(sp, 0)
         return {}
+    if action == "Previous":
+        if sp["track"] == 0:
+            raise Fault(711)
+        sp["track"] -= 1
+        set_pos(sp, 0)
+        return {}
     if action == "SetPlayMode":
         sp["mode"] = a["NewPlayMode"]
         return {}
@@ -297,6 +342,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, "<root><device><modelName>%s</modelName><roomName>%s</roomName></device></root>"
                                   % (sp["model"], sp["name"]))
             coord = BY_UUID["RINCON_LIVING01400"]
+            if self.path.startswith("/art/") and self.path.endswith(".png"):
+                data = png(int(self.path[5:-4] or 1))
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.path == "/debug/state":
                 for s in SPEAKERS.values():
                     tick(s)

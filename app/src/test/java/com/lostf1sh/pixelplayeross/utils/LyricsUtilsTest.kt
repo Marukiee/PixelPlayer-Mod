@@ -502,4 +502,25 @@ class LyricsUtilsTest {
             lrc
         )
     }
+
+    @Test
+    fun aLostLineBreakIsMended() {
+        // Made-up lines; an accent stays part of the comparison's fold.
+        val lrc = "[00:10.00]Paper boats along the harbourNeon fading into blué\n" +
+            "[00:20.00]Paper boats along the harbour\n[00:24.00]Slow down, the road will wait"
+        val lines = LyricsUtils.parseLyrics(lrc).synced!!
+        assertEquals(
+            listOf("Paper boats along the harbour", "Neon fading into blué", "Paper boats along the harbour", "Slow down, the road will wait"),
+            lines.map { it.line }
+        )
+        // The second half comes halfway to the next line.
+        assertEquals(15_000, lines[1].time)
+    }
+
+    @Test
+    fun aNameWithACapitalStaysWhole() {
+        // Neither "Paul Mc" nor "Cartney sings" is a line of its own, so the name stays whole.
+        assertEquals(listOf("Paul McCartney sings", "Another line"), LyricsUtils.parseLyrics("[00:10.00]Paul McCartney sings\n[00:20.00]Another line").synced!!.map { it.line })
+        assertEquals(listOf("Plain one", "Plain two", "Plain two"), LyricsUtils.parseLyrics("Plain onePlain two\nPlain two").plain)
+    }
 }

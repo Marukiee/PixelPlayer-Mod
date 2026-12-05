@@ -226,6 +226,20 @@ Gebouwd in 0.7.5-mod.9. Hoe het werkt:
 - Luistertijd op de homepage (0.7.5-mod.16): `BasicText` met `TextAutoSize`. Een gewone `Text` met `maxLines = 1` liet het laatste woord stil wegvallen ("1 h 58" zonder m).
 - Apparaatpaneel (0.7.5-mod.16): `DeviceCardHeader`, `DeviceVolumeSlider` en `DeviceCardShape` (vier gelijke hoeken) in `SonosConnectSection.kt`, gedeeld door de Sonos-kaart en `ActiveDeviceHero`, zodat telefoon, Cast en Sonos dezelfde opbouw hebben. De schuiven zijn de oude; het getal staat er los naast. Bij een groep staat onder de kaart een tweede kaart met de knop Individueel volume. De speakers openen boven de knop, omdat het vel omhoog groeit; zo blijft de knop onder de vinger en raakt een tweede tik nooit een schuif. Geen dempknop in de kaart en geen schaduw: de kaart ligt in het vel en zweeft niet, en een schaduw zou in het gat tussen de twee kaarten vallen. Verbreken is het kruisje (`Icons.Rounded.Close`). Groeperen is een speaker met een plusje over de hoek (`ic_output_speaker_add`), omdat de schakel op een paperclip leek. Rond het plusje loopt een smalle uitsparing in dezelfde vorm, gemaakt met een `clip-path`. De iconen in de ronde knoppen zijn 24 dp; in het menu met drie puntjes staan nog de schakels (`Link`, `AddLink`, `LinkOff`). `closesOnShortPull` sluit alleen als de vinger meer omlaag dan opzij ging, anders sloot een trage veeg van Devices naar Controls het paneel. Lang indrukken toont het label, zoals in `LibraryActionRow`.
 
+### Connect: zien wat elke speaker speelt (Mark, 5 dec 2026; gebouwd, nog niet uitgebracht)
+- Gebouwd: `data/sonos/SonosNow.kt` (uit SpotCopy, met tests), `SonosController` (others, follow, letGo, followSetPlaying/Seek/Skip; de stand `speakerLed` stuurt nooit iets van de telefoon naar de speaker), `SonosSessionPlayer` (melding en vergrendelscherm tonen en bedienen de speaker), `PlayerViewModel` (`CombinedState`: de player toont het speakernummer, like en menu uitgegrijsd, niets opslaan of scrobbelen), Connect-regel met groene balkjes, keuze als menu over de rijen (Mark). Een speaker op pauze krijgt geen regel en speelt bij een tik meteen je muziek (Mark).
+- Testen: `FAKE_SONOS_OTHERS=1 FAKE_SONOS_HOST=10.0.2.2 python3 tools/sonos-test/fake_sonos.py`, op de emulator `iptables -I OUTPUT 1 -d 10.0.2.2 -j ACCEPT` (alleen de Mac, het LAN blijft dicht), `10.0.2.2:1400` in `sonos_hosts.txt` en dat bestand met `chown` aan de app geven (via /data/media/0/...). adb reverse werkte niet.
+- Zoals SpotCopy (Android 8e62e2d en vervolg, Mac 159eb65, 3035b38, 2120168): een speaker die iets anders speelt krijgt in Connect een tweede regel met groene balkjes en het nummer of de bron (Spotify, radio, tv), elke 3 s gelezen zolang Connect open is.
+- Tik: Keep playing this (de speler volgt de speaker en bedient hem, eigen wachtrij wacht) of Play my music here. Een gepauzeerde speaker verbindt meteen.
+- PixelPlayer leest de speaker al met GetMediaInfo, GetPositionInfo en GetTransportInfo; `SonosNow.kt` van SpotCopy is gewoon Kotlin met tests. Testen met een nep-Sonos, nooit op de echte speakers zonder Marks ja.
+
+### Akkoorden: wat SpotCopy al heeft (5 dec 2026)
+- Herhalingen ("x2", "(x3)", "2x"), maatstrepen en N.C. houden een regel een akkoordregel, met "×2" klein en grijs achter het laatste akkoord (SpotCopy 991577b, Mac f869414). Nu wordt zo'n regel een tekstregel.
+- Capo in Edit chords (991577b, Mac 6fb0573).
+- De zingende regel hoger met akkoorden aan (f43aaca): 230 dp zonder, 150 dp met, glijdend met het openklappen.
+- Nog nakijken: of de tekst even verdwijnt bij het sluiten van de songtekst met akkoorden aan (SpotCopy 3a2ae32).
+- Groter, eerst ontwerp: akkoorden in het voorbeeld bewerken door te tikken en te slepen (Mac cc3fe96).
+
 ### Hoesjes in de Sonos-app
 
 Instelling "Adres voor hoesjes" (Instellingen > Sonos): `SonosTrackResolver.coverForSonos` zet de hoes-URL op dat https-adres, de muziek blijft op het thuisadres. Geldt voor de eerstvolgende wachtrij, dus opnieuw verbinden na het invullen.

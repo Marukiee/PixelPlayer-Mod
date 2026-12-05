@@ -136,6 +136,9 @@ class SonosViewModel @Inject constructor(
     /** Keeps the rooms up to date with the Sonos app while the connect panel is open. */
     fun watchGroups(on: Boolean) = controller.watchGroups(on)
     fun connect(groupId: String) = controller.connect(groupId)
+    /** Mod: what other speakers play (read while Connect is open), and following one as it plays. */
+    val others: StateFlow<Map<String, com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow>> = controller.others
+    fun follow(groupId: String) = controller.follow(groupId)
     fun switchToPhone() = controller.switchToPhone()
     fun setGroupVolume(volume: Int) = controller.setGroupVolume(volume)
     fun adjustVolume(delta: Int) = controller.adjustGroupVolume(delta)

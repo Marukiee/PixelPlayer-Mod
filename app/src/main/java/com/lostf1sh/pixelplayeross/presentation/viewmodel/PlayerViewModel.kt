@@ -309,13 +309,15 @@ class PlayerViewModel @Inject constructor(
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.lostf1sh.pixelplayeross.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider,
-    private val songRadio: com.lostf1sh.pixelplayeross.data.recommend.SongRadio
+    private val songRadio: com.lostf1sh.pixelplayeross.data.recommend.SongRadio,
+    private val sonosController: com.lostf1sh.pixelplayeross.data.sonos.SonosController
 ) : ViewModel() {
 
     private val _playerUiState = MutableStateFlow(PlayerUiState())
     val playerUiState: StateFlow<PlayerUiState> = _playerUiState.asStateFlow()
 
-    val queueFlow: StateFlow<ImmutableList<Song>> = _playerUiState
+    // Mod: while a speaker is followed the player shows only its song; the phone's own queue waits underneath.
+    private val realQueueFlow: StateFlow<ImmutableList<Song>> = _playerUiState
         .map { it.currentPlaybackQueue }
         .distinctUntilChanged()
         .stateIn(
@@ -323,8 +325,32 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = persistentListOf()
         )
+    val queueFlow: StateFlow<ImmutableList<Song>> = CombinedState(realQueueFlow, sonosController.followed) { queue, followed ->
+        if (followed == null) queue else persistentListOf(followed.asSong(context))
+    }
 
-    val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
+    /**
+     * Mod: what the player shows. While a speaker is followed (Keep playing this) that is the speaker's song and state;
+     * the phone's own song waits underneath, paused, and comes back when following ends. The view model's own logic
+     * reads the phone's state from [playbackStateHolder].
+     */
+    val stablePlayerState: StateFlow<StablePlayerState> = CombinedState(
+        playbackStateHolder.stablePlayerState, sonosController.followed
+    ) { real, followed ->
+        if (followed == null) real else {
+            val playing = followed.now.state == com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow.State.Playing
+            real.copy(
+                currentSong = followed.asSong(context),
+                currentMediaItemIndex = 0,
+                isPlaying = playing,
+                playWhenReady = playing,
+                totalDuration = followed.now.durationMs,
+                isBuffering = false,
+                lyrics = null,
+                isLoadingLyrics = false,
+            )
+        }
+    }
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(
@@ -957,6 +983,12 @@ class PlayerViewModel @Inject constructor(
     init {
         viewModelScope.launch { offerToRestoreInterruptedSaves() }
         listeningStatsTracker.initialize(viewModelScope)
+        // Mod: a followed speaker's position, also when it is paused (the phone's ticker only runs while playing).
+        viewModelScope.launch {
+            sonosController.followed.collect { followed ->
+                if (followed != null) playbackStateHolder.setCurrentPosition(followed.positionAt(android.os.SystemClock.elapsedRealtime()))
+            }
+        }
         dailyMixStateHolder.initialize(viewModelScope)
         lyricsStateHolder.initialize(viewModelScope, lyricsLoadCallback, playbackStateHolder.stablePlayerState)
         playbackStateHolder.initialize(coroutineScope = viewModelScope)
@@ -3405,6 +3437,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavorite() {
+        // Mod: a followed speaker's song is not the phone's, and has nothing to like.
+        if (stablePlayerState.value.currentSong?.isSpeakerSong == true) return
         val currentSong = playbackStateHolder.stablePlayerState.value.currentSong ?: return
         viewModelScope.launch {
             val favoriteSongId = resolveFavoriteSongId(currentSong) ?: return@launch
@@ -3414,6 +3448,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavoriteSpecificSong(song: Song, removing: Boolean = false) {
+        if (song.isSpeakerSong) return
         viewModelScope.launch {
             val favoriteSongId = resolveFavoriteSongId(song) ?: return@launch
             val currentlyFavorite = favoriteSongIds.value.contains(favoriteSongId)
@@ -5252,6 +5287,7 @@ class PlayerViewModel @Inject constructor(
      */
     fun fetchLyricsForCurrentSong(forcePickResults: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong ?: return
+        if (currentSong.isSpeakerSong) return
         lyricsStateHolder.fetchLyricsForSong(currentSong, forcePickResults, lyricsSourcePreference.value) { resId ->
             context.getString(resId)
         }
@@ -5266,6 +5302,7 @@ class PlayerViewModel @Inject constructor(
 
     fun acceptLyricsSearchResultForCurrentSong(result: LyricsSearchResult) {
         val currentSong = stablePlayerState.value.currentSong ?: return
+        if (currentSong.isSpeakerSong) return
         lyricsStateHolder.acceptLyricsSearchResult(result, currentSong)
     }
 

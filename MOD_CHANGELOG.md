@@ -1,3 +1,8 @@
+- Connect laat zien wat andere Sonos-speakers spelen; tik erop en kies Keep playing this om die speaker te volgen, met zijn nummer en bediening in de player, de melding en het vergrendelscherm
+- Een speaker op pauze speelt bij een tik meteen je eigen muziek
+- Songtekst: twee regels die zonder spatie aan elkaar plakten, zijn weer twee regels
+- Akkoorden: N.C. en herhalingen zoals x2 tellen niet meer als akkoord
+
 - Nummers zonder hoes: een tonaal vlak met een licht nootje in de kleur van de kaart of de player, in plaats van een grijs nootje
 - Connect-paneel langzaam wegvegen: geen dubbele schaduw meer onder de mini player
 

@@ -1,5 +1,12 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import androidx.compose.ui.unit.DpOffset
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.label
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.line
+import com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -174,7 +181,11 @@ internal fun SonosDeviceSection(
     onToggleFavorite: (Set<String>) -> Unit = {},
     onPlayFavorite: (Set<String>) -> Unit = {},
     /** False without Wi-Fi: the rooms stay listed, the hint says they need the home Wi-Fi. */
-    onHomeNetwork: Boolean = true
+    onHomeNetwork: Boolean = true,
+    /** Mod: what each group plays that is not this phone's music, by the lead's uuid. */
+    others: Map<String, SpeakerNow> = emptyMap(),
+    onKeepPlaying: (SonosGroup) -> Unit = {},
+    onPlayMineHere: (SonosGroup) -> Unit = onSelectGroup,
 ) {
     Row(
         modifier = Modifier
@@ -236,11 +247,20 @@ internal fun SonosDeviceSection(
     }
     // Favorites first, with a star; a favorite group that is not together right now stays as a row of its own.
     val rows = remember(groups, favorites) { sonosRows(groups, favorites) }
+    // Mod: the room whose choice (Keep playing this, Play my music here) is open; one at a time.
+    var choiceFor by remember { mutableStateOf<String?>(null) }
     AnimatedRows(items = rows, key = { it.key }, spacing = DeviceRowSpacing) { row ->
         when (row) {
-            is SonosRow.Room -> {
+            is SonosRow.Room -> Box {
                 val group = row.group
                 val isActive = session?.group?.coordinatorUuid == group.coordinatorUuid
+                val context = LocalContext.current
+                // What another app plays here, only while it plays (Mark: a paused speaker needs no line). A playing
+                // speaker asks first; a paused one simply takes the music.
+                val now = (if (isActive && session?.speakerLed != true) null else others[group.coordinatorUuid])
+                    ?.takeIf { it.state == SpeakerNow.State.Playing }
+                val asks = now?.state == SpeakerNow.State.Playing && !isActive
+                val choiceOpen = asks && choiceFor == group.coordinatorUuid
                 val status = when {
                     isActive && session?.isConnecting == true -> stringResource(R.string.sonos_connecting)
                     isActive && session?.isPlaying == true -> stringResource(R.string.sonos_playing)
@@ -254,7 +274,11 @@ internal fun SonosDeviceSection(
                     icon = if (group.members.size > 1) Icons.Rounded.SpeakerGroup else Icons.Rounded.Speaker,
                     isSelected = isActive,
                     isBusy = isActive && session?.isConnecting == true,
-                    onClick = { onSelectGroup(group) },
+                    nowLine = now?.line(context),
+                    nowPlaying = now?.state == SpeakerNow.State.Playing,
+                    onClick = {
+                        if (asks) choiceFor = if (choiceOpen) null else group.coordinatorUuid else onSelectGroup(group)
+                    },
                     trailing = { tint ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FavoriteStar(visible = row.favorite, tint = tint)
@@ -273,6 +297,13 @@ internal fun SonosDeviceSection(
                             )
                         }
                     }
+                )
+                SpeakerChoice(
+                    expanded = choiceOpen,
+                    heading = group.shortName + " · " + (now?.song(now.source.label(context)) ?: ""),
+                    onDismiss = { choiceFor = null },
+                    onKeepPlaying = { choiceFor = null; onKeepPlaying(group) },
+                    onPlayMine = { choiceFor = null; onPlayMineHere(group) }
                 )
             }
             is SonosRow.Apart -> OutputRow(
@@ -540,6 +571,9 @@ private fun OutputRow(
     isBusy: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Mod: what another app plays on this speaker, under its status; with bars while it plays. */
+    nowLine: String? = null,
+    nowPlaying: Boolean = false,
     trailing: (@Composable (Color) -> Unit)? = null
 ) {
     val containerColor by animateColorAsState(
@@ -619,6 +653,22 @@ private fun OutputRow(
                     label = "outputRowStatus"
                 ) { text ->
                     BadgeChip(text = text, icon = R.drawable.rounded_wifi_24, contentColor = onContainer)
+                }
+                if (nowLine != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (nowPlaying) {
+                            PlayingBars(color = speakerPlayingGreen(), modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = nowLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = onContainer.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             trailing?.invoke(onContainer)
@@ -1333,5 +1383,69 @@ private fun GroupSpeakerRow(speaker: SonosSpeaker, checked: Boolean, locked: Boo
                 )
             }
         }
+    }
+}
+
+/** Mod: the green of something that plays, as on the playing line of the chords. */
+@Composable
+private fun speakerPlayingGreen(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF7BD88F) else Color(0xFF1B7A35)
+
+/** Mod: three small bars that move while a speaker plays; still when animations are off. */
+@Composable
+private fun PlayingBars(color: Color, modifier: Modifier = Modifier) {
+    val moving = android.animation.ValueAnimator.areAnimatorsEnabled()
+    val transition = rememberInfiniteTransition(label = "playingBars")
+    val heights = listOf(0.55f to 520, 0.9f to 430, 0.7f to 610).mapIndexed { i, (start, ms) ->
+        if (!moving) remember { mutableFloatStateOf(start) } else transition.animateFloat(
+            initialValue = 0.3f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(ms, delayMillis = i * 90), RepeatMode.Reverse),
+            label = "bar$i"
+        )
+    }
+    Canvas(modifier = modifier) {
+        val gap = size.width * 0.18f
+        val bar = (size.width - gap * 2) / 3
+        heights.forEachIndexed { i, h ->
+            val height = size.height * h.value
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(i * (bar + gap), size.height - height),
+                size = androidx.compose.ui.geometry.Size(bar, height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bar / 2, bar / 2)
+            )
+        }
+    }
+}
+
+/**
+ * Mod: for a room that plays something else: keep that playing and follow it, or play the phone's music there. A menu
+ * over the rows, as the room's other menu, so nothing moves (Mark: Spotify's lies over the list too).
+ */
+@Composable
+private fun SpeakerChoice(
+    expanded: Boolean,
+    heading: String,
+    onDismiss: () -> Unit,
+    onKeepPlaying: () -> Unit,
+    onPlayMine: () -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        offset = DpOffset(16.dp, 0.dp)
+    ) {
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 280.dp)
+        )
+        SonosMenuItem(stringResource(R.string.sonos_keep_playing), Icons.Rounded.Speaker, onKeepPlaying)
+        SonosMenuItem(stringResource(R.string.sonos_play_mine_here), Icons.Rounded.PlayArrow, onPlayMine)
     }
 }

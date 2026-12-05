@@ -55,8 +55,29 @@ data class SonosSessionState(
     val isPlaying: Boolean = false,
     val groupVolume: Int? = null,
     val speakerVolumes: Map<String, Int> = emptyMap(),
-    val isMuted: Boolean = false
+    val isMuted: Boolean = false,
+    /** Mod: the speaker plays its own music (Keep playing this); the phone only shows and controls it. */
+    val speakerLed: Boolean = false
 )
+
+/**
+ * Mod: a speaker the phone follows as it plays (Keep playing this, as in the companion app): what it plays, read every
+ * second, and when that was read, so the position can go on between two readings.
+ */
+data class FollowedSpeaker(val group: SonosGroup, val now: SpeakerNow, val readAt: Long) {
+    /** Where the song is now: the last reading plus the time since, while it plays; never past its end. */
+    fun positionAt(time: Long): Long {
+        val moved = if (now.state == SpeakerNow.State.Playing) (time - readAt).coerceAtLeast(0L) else 0L
+        val at = now.positionMs + moved
+        return if (now.durationMs > 0) at.coerceAtMost(now.durationMs) else at
+    }
+
+    /** The key of the song it plays: a new key is a new song. */
+    val songKey: String get() = SPEAKER_SONG + listOf(now.title, now.artist, now.album).joinToString("|")
+}
+
+/** Mod: the id of a song a followed speaker plays: nothing to like, save or count. */
+const val SPEAKER_SONG = "sonos:"
 
 /**
  * Plays the app's queue on a Sonos group.
@@ -198,6 +219,10 @@ class SonosController @Inject constructor(
         var pollJob: Job? = null
         var syncJob: Job? = null
         var appendJob: Job? = null
+        /** Mod: Keep playing this. The speaker plays its own music: nothing of the phone is ever sent to it. */
+        var speakerLed = false
+        /** Mod: until when a reading may not undo what the user just did (the speaker takes a moment). */
+        var quietUntil = 0L
     }
 
     private data class LocalState(
@@ -228,7 +253,13 @@ class SonosController @Inject constructor(
             }
         }
         engine.addPlayerSwapListener { newPlayer ->
-            if (active != null) attachTo(newPlayer)
+            if (active?.speakerLed == false) attachTo(newPlayer)
+            if (active?.speakerLed == true) {
+                // A crossfade can hand over to the other player while following: it waits too.
+                ownQuietSince = now()
+                newPlayer.pause()
+                listenOwnWhileFollowing(newPlayer)
+            }
         }
     }
 
@@ -251,8 +282,10 @@ class SonosController @Inject constructor(
         groupWatch = null
         if (!on || !sonosEnabled) return
         groupWatch = scope.launch {
+            readOthers()
             while (isActive) {
                 delay(GROUP_WATCH_MS)
+                readOthers()
                 // During a session the poll already reads them.
                 if (active != null) continue
                 val host = _groups.value.firstOrNull()?.coordinator?.host ?: continue
@@ -466,12 +499,14 @@ class SonosController @Inject constructor(
         val group = _groups.value.firstOrNull { it.id == groupId } ?: return
         if (!explainIfNoHomeNetwork()) return
         val previous = active
-        if (previous?.group?.coordinatorUuid == group.coordinatorUuid) return
+        if (previous?.group?.coordinatorUuid == group.coordinatorUuid && !previous.speakerLed) return
+        // Mod: from a followed speaker the phone's own music goes there, paused as it waited; the speaker is not paused.
+        if (previous?.speakerLed == true) stopFollowingState()
         scope.launch {
             if (previous != null) {
                 stopJobs(previous)
                 active = null
-                commandMutex.withLock { runCatching { avt(previous, "Pause") } }
+                if (!previous.speakerLed) commandMutex.withLock { runCatching { avt(previous, "Pause") } }
             }
             _session.value = SonosSessionState(group)
             val problem = resolver.prepare()
@@ -508,6 +543,7 @@ class SonosController @Inject constructor(
     /** Back to the phone: the Sonos pauses and the phone plays on from the same spot. */
     fun switchToPhone() {
         val s = active ?: return
+        if (s.speakerLed) { letGo(); return }
         scope.launch {
             stopJobs(s)
             commandMutex.withLock { runCatching { avt(s, "Pause") } }
@@ -517,6 +553,7 @@ class SonosController @Inject constructor(
 
     private fun endSession(messageRes: Int?, arg: String?, pauseLocal: Boolean) {
         val s = active ?: return
+        if (s.speakerLed) { letGo(); return }
         stopJobs(s)
         active = null
         clearSavedSession()
@@ -546,6 +583,218 @@ class SonosController @Inject constructor(
         s.pollJob?.cancel()
         s.syncJob?.cancel()
         s.appendJob?.cancel()
+    }
+
+    // ─── What other speakers play, and following one (Mod) ────────────────
+
+    private val _others = MutableStateFlow<Map<String, SpeakerNow>>(emptyMap())
+
+    /**
+     * What each group plays that is not this phone's music, by the lead's uuid: another app, the Sonos app, Spotify,
+     * the radio or the TV. Read every few seconds while Connect is open. The position is left at 0, so a row only
+     * changes when the song or the state does.
+     */
+    val others: StateFlow<Map<String, SpeakerNow>> = _others.asStateFlow()
+
+    private val _followed = MutableStateFlow<FollowedSpeaker?>(null)
+
+    /** The speaker the phone follows as it plays (Keep playing this), or null. */
+    val followed: StateFlow<FollowedSpeaker?> = _followed.asStateFlow()
+
+    /** Read by the media session's player on every call: while true, the phone only shows and controls the speaker. */
+    val isFollowingSpeaker: Boolean get() = _followed.value != null
+
+    private suspend fun readOthers() {
+        val skip = active?.takeIf { !it.speakerLed }?.group?.coordinatorUuid
+        val groups = _groups.value.filter { it.coordinatorUuid != skip }
+        if (groups.isEmpty()) { _others.value = emptyMap(); return }
+        val read = withContext(Dispatchers.IO) {
+            coroutineScope { groups.map { g -> async { g.coordinatorUuid to readNow(g.coordinator.host) } }.awaitAll() }
+        }
+        _others.value = read.mapNotNull { (uuid, now) -> now?.takeIf { it.hasContent }?.let { uuid to it.copy(positionMs = 0) } }.toMap()
+    }
+
+    /** Only reads: GetTransportInfo, GetPositionInfo and GetMediaInfo on a group's lead. Null when it does not answer. */
+    private suspend fun readNow(host: String): SpeakerNow? = runCatching {
+        val transport = soap.callQuick(host, SonosService.AV_TRANSPORT, "GetTransportInfo", "InstanceID" to 0)
+        val position = soap.callQuick(host, SonosService.AV_TRANSPORT, "GetPositionInfo", "InstanceID" to 0)
+        val media = runCatching { soap.callQuick(host, SonosService.AV_TRANSPORT, "GetMediaInfo", "InstanceID" to 0) }
+            .getOrDefault(emptyMap())
+        SpeakerNow.parse(transport, position, media, host)
+    }.getOrNull()
+
+    /**
+     * Keep playing this: the phone takes the speaker over as it plays. Its own song and queue wait, paused; the player,
+     * the notification and the lock screen show the speaker's song, and their buttons and the volume work the speaker.
+     * Nothing of the phone is sent to the speaker, so its own queue (or Spotify, or the radio) plays on.
+     */
+    fun follow(groupId: String) {
+        val group = _groups.value.firstOrNull { it.id == groupId } ?: return
+        if (!explainIfNoHomeNetwork()) return
+        val previous = active
+        if (previous?.speakerLed == true && previous.group.coordinatorUuid == group.coordinatorUuid) return
+        scope.launch {
+            if (previous != null) {
+                stopJobs(previous)
+                active = null
+                if (!previous.speakerLed) {
+                    // The phone's music stops where it played; the speaker it was on pauses.
+                    commandMutex.withLock { runCatching { avt(previous, "Pause") } }
+                    detach()
+                    clearSavedSession()
+                    resolver.clearSession()
+                }
+            }
+            remotePlayer.get().switchToPhone()
+            engine.masterPlayer.pause()
+            engine.setRemoteOutputActive(true)
+            ownQuietSince = now()
+            listenOwnWhileFollowing(engine.masterPlayer)
+            val s = ActiveSession(group).apply { speakerLed = true }
+            active = s
+            val first = readNow(group.coordinator.host) ?: _others.value[group.coordinatorUuid]
+                ?: SpeakerNow(SpeakerNow.State.Stopped, SpeakerNow.Source.Other, "")
+            _followed.value = FollowedSpeaker(group, first, now())
+            _session.value = SonosSessionState(
+                group, isConnecting = false, isPlaying = first.state == SpeakerNow.State.Playing, speakerLed = true
+            )
+            onFollowChanged?.invoke()
+            refreshVolumes(s)
+            startFollowPolling(s)
+        }
+    }
+
+    /** Called when following starts, ends or the followed song changes, so the media session can tell Android. */
+    var onFollowChanged: (() -> Unit)? = null
+
+    private fun startFollowPolling(s: ActiveSession) {
+        s.pollJob?.cancel()
+        s.pollJob = scope.launch {
+            var tick = 0
+            var failures = 0
+            while (isActive && active === s) {
+                delay(FOLLOW_POLL_MS)
+                tick++
+                val read = readNow(s.group.coordinator.host)
+                if (read == null) {
+                    if (++failures >= MAX_POLL_FAILURES) { letGo(); return@launch }
+                    continue
+                }
+                failures = 0
+                showReading(s, read)
+                if (tick % GROUP_POLL_TICKS == 0) {
+                    refreshVolumes(s)
+                    runCatching { withContext(Dispatchers.Default) { discovery.readGroups(s.group.coordinator.host) } }
+                        .onSuccess { if (it.isNotEmpty()) applyGroups(it) }
+                }
+            }
+        }
+    }
+
+    private fun showReading(s: ActiveSession, read: SpeakerNow) {
+        val current = _followed.value ?: return
+        if (active !== s) return
+        val newSong = FollowedSpeaker(s.group, read, 0).songKey != current.songKey
+        val quiet = now() < s.quietUntil
+        val next = when {
+            newSong -> FollowedSpeaker(s.group, read, now())
+            // Right after a tap the speaker may still say the old state: keep what the user chose.
+            quiet -> current
+            else -> {
+                val drift = kotlin.math.abs(current.positionAt(now()) - read.positionMs)
+                if (read.state != current.now.state || drift > FOLLOW_DRIFT_MS) FollowedSpeaker(s.group, read, now()) else current
+            }
+        }
+        if (next !== current) {
+            _followed.value = next
+            _session.update { it?.copy(isPlaying = next.now.state == SpeakerNow.State.Playing, group = s.group) }
+            onFollowChanged?.invoke()
+        }
+    }
+
+    /** Play or pause on the followed speaker. The button shows it at once. */
+    fun followSetPlaying(play: Boolean) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val current = _followed.value ?: return
+        val state = if (play) SpeakerNow.State.Playing else SpeakerNow.State.Paused
+        val at = now()
+        _followed.value = FollowedSpeaker(s.group, current.now.copy(state = state, positionMs = current.positionAt(at)), at)
+        _session.update { it?.copy(isPlaying = play) }
+        s.quietUntil = at + FOLLOW_TAP_QUIET_MS
+        onFollowChanged?.invoke()
+        command(s) { if (play) avt(s, "Play", "Speed" to 1) else avt(s, "Pause") }
+    }
+
+    fun followSeek(positionMs: Long) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val current = _followed.value ?: return
+        val target = positionMs.coerceAtLeast(0L).let { if (current.now.durationMs > 0) it.coerceAtMost(current.now.durationMs) else it }
+        val at = now()
+        _followed.value = FollowedSpeaker(s.group, current.now.copy(positionMs = target), at)
+        s.quietUntil = at + FOLLOW_SKIP_QUIET_MS
+        onFollowChanged?.invoke()
+        command(s) { avt(s, "Seek", "Unit" to "REL_TIME", "Target" to SonosSoapClient.msToHms(target)) }
+    }
+
+    /** Next or previous on the speaker's own queue. Previous starts the song again when it is past 3 s, as usual. */
+    fun followSkip(next: Boolean) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val current = _followed.value ?: return
+        if (!next && current.positionAt(now()) > 3_000) { followSeek(0); return }
+        s.quietUntil = now() + FOLLOW_SKIP_QUIET_MS
+        val name = s.group.coordinator.name
+        command(s) {
+            runCatching { avt(s, if (next) "Next" else "Previous") }
+                .onFailure { toast(context.getString(R.string.sonos_follow_cannot_skip, name)) }
+        }
+    }
+
+    /** The phone lets go of the followed speaker, which plays on; the phone's own song is back, paused. */
+    fun letGo() {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        stopJobs(s)
+        active = null
+        stopFollowingState()
+        restorePhone(pauseLocal = true)
+    }
+
+    /**
+     * The phone's own player starting while following means the user started music of their own (a list, a song, the
+     * queue): it plays on the followed speaker. The play button itself works the speaker, so it never gets here.
+     */
+    private val ownWhileFollowing = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying || active?.speakerLed != true) return
+            // Right after following began or the players swapped it is the phone's own music finishing a fade or a
+            // crossfade, not a choice: it waits.
+            if (now() - ownQuietSince < OWN_QUIET_MS) { ownListenedPlayer?.pause(); return }
+            playOwnMusicOnFollowed()
+        }
+    }
+    private var ownListenedPlayer: Player? = null
+    private var ownQuietSince = 0L
+
+    private fun listenOwnWhileFollowing(player: Player?) {
+        ownListenedPlayer?.removeListener(ownWhileFollowing)
+        ownListenedPlayer = player
+        player?.addListener(ownWhileFollowing)
+    }
+
+    private fun stopFollowingState() {
+        listenOwnWhileFollowing(null)
+        if (_followed.value == null) return
+        _followed.value = null
+        _session.value = null
+        onFollowChanged?.invoke()
+    }
+
+    /**
+     * The user picked a song of their own while following: it plays on the followed speaker, as when connecting to it.
+     * The phone stops following at once, so the play that comes right after this works the phone's own player.
+     */
+    fun playOwnMusicOnFollowed() {
+        val group = active?.takeIf { it.speakerLed }?.group ?: return
+        connect(group.id)
     }
 
     // ─── Volume ───────────────────────────────────────────────────────────
@@ -1331,6 +1580,11 @@ class SonosController @Inject constructor(
         /** Every fourth poll, about every four and a half seconds. */
         private const val GROUP_POLL_TICKS = 4
         private const val GROUP_WATCH_MS = 3_000L
+        private const val FOLLOW_POLL_MS = 1_000L
+        private const val FOLLOW_DRIFT_MS = 1_500L
+        private const val FOLLOW_TAP_QUIET_MS = 4_000L
+        private const val FOLLOW_SKIP_QUIET_MS = 1_800L
+        private const val OWN_QUIET_MS = 2_500L
         /** Longer than a speaker needs to buffer a song from the server at home. */
         private const val STALL_MS = 12_000L
         private const val REACH_TIMEOUT_MS = 3_000

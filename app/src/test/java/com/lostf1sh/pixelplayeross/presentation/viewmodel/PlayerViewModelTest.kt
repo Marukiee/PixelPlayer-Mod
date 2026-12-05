@@ -259,7 +259,8 @@ class PlayerViewModelTest {
             sessionToken,
             mockMediaControllerFactory,
             testDispatchers,
-            mockk(relaxed = true)
+            mockk(relaxed = true),
+            mockk(relaxed = true) { every { followed } returns kotlinx.coroutines.flow.MutableStateFlow(null) }
         )
     }
 

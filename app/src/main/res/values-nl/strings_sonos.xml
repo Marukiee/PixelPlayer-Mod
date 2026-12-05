@@ -85,4 +85,16 @@
     <string name="sonos_favorite_room_hint">Tik om los te spelen</string>
     <string name="sonos_cd_favorite">Favoriet</string>
     <string name="sonos_favorite_gone">De kamers van deze favoriet zijn niet gevonden</string>
+    <!-- Mod: wat andere speakers spelen, en er een volgen (Keep playing this) -->
+    <string name="sonos_follow_cannot_skip">%1$s kan hier niet overslaan</string>
+    <string name="sonos_now_paused">Gepauzeerd</string>
+    <string name="sonos_source_queue">Sonos-wachtrij</string>
+    <string name="sonos_source_spotify">Spotify</string>
+    <string name="sonos_source_radio">Radio</string>
+    <string name="sonos_source_tv">Tv</string>
+    <string name="sonos_source_line_in">Line-in</string>
+    <string name="sonos_source_other">Speelt</string>
+    <string name="sonos_keep_playing">Dit laten doorspelen</string>
+    <string name="sonos_play_mine_here">Mijn muziek hier afspelen</string>
+    <string name="sonos_follow_plays_on">%1$s speelt door</string>
 </resources>

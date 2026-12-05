@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import androidx.compose.ui.draw.alpha
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.isSpeakerSong
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -664,6 +666,7 @@ fun FullPlayerContent(
             isFavoriteProvider = isFavoriteProvider,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
+            favoriteEnabled = !song.isSpeakerSong,
             onFavoriteToggle = onFavoriteToggle
         )
     }
@@ -971,13 +974,14 @@ fun FullPlayerContent(
                                     .size(height = 42.dp, width = 50.dp)
                                     .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 50.dp, bottomStart = 6.dp, bottomEnd = 50.dp))
                                     .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                    .clickable { onSongInfoClick(song) },
+                                    // Mod: a followed speaker's song has no options (it is not in the library).
+                                    .clickable(enabled = !song.isSpeakerSong) { onSongInfoClick(song) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
                                     contentDescription = stringResource(R.string.player_cd_more_options),
-                                    tint = playerAccentColor
+                                    tint = playerAccentColor.copy(alpha = if (song.isSpeakerSong) 0.38f else 1f)
                                 )
                             }
                         }
@@ -1298,6 +1302,8 @@ private fun FullPlayerControlsSection(
     shuffleTransitionInProgress: Boolean,
     repeatModeProvider: () -> Int,
     isFavoriteProvider: () -> Boolean,
+    /** Mod: false for a followed speaker's song, which has nothing to like. */
+    favoriteEnabled: Boolean = true,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit
@@ -1364,6 +1370,7 @@ private fun FullPlayerControlsSection(
                 isShuffleTransitionInProgress = shuffleTransitionInProgress,
                 repeatMode = repeatModeProvider(),
                 isFavoriteProvider = isFavoriteProvider,
+                favoriteEnabled = favoriteEnabled,
                 onShuffleToggle = onShuffleToggle,
                 onRepeatToggle = onRepeatToggle,
                 onFavoriteToggle = onFavoriteToggle
@@ -2932,11 +2939,12 @@ private fun BottomToggleRow(
     isShuffleTransitionInProgress: Boolean,
     repeatMode: Int,
     isFavoriteProvider: () -> Boolean,
+    favoriteEnabled: Boolean = true,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit
 ) {
-    val isFavorite = isFavoriteProvider()
+    val isFavorite = isFavoriteProvider() && favoriteEnabled
     val rowCorners = 60.dp
     val inactiveBg = LocalMaterialTheme.current.onSurface.copy(alpha = 0.07f)
     val inactiveContentColor = LocalMaterialTheme.current.onSurface
@@ -3011,14 +3019,15 @@ private fun BottomToggleRow(
                 contentDesc = stringResource(R.string.cd_repeat)
             )
             ToggleSegmentButton(
-                modifier = commonModifier,
+                // Mod: a followed speaker's song keeps the place of the heart, faded, with nothing to do.
+                modifier = commonModifier.alpha(if (favoriteEnabled) 1f else 0.38f),
                 active = isFavorite,
                 activeColor = LocalMaterialTheme.current.tertiaryFixed,
                 activeCornerRadius = rowCorners,
                 activeContentColor = LocalMaterialTheme.current.onTertiaryFixed,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
-                onClick = onFavoriteToggle,
+                onClick = { if (favoriteEnabled) onFavoriteToggle() },
                 iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                 contentDesc = stringResource(R.string.cd_favorite)
             )

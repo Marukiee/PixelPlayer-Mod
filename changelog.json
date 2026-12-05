@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.8.0-mod.49",
+    "en": {
+      "new": [
+        "See what other speakers play",
+        "Keep playing this follows a speaker"
+      ],
+      "fixed": [
+        "Glued lyric lines split again"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Zie wat andere speakers spelen",
+        "Keep playing this volgt een speaker"
+      ],
+      "fixed": [
+        "Geplakte songtekstregels weer gesplitst"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.48",
     "en": {
       "new": [

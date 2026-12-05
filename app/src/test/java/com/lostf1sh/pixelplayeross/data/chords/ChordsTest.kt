@@ -45,6 +45,11 @@ class ChordsTest {
         {end_of_tab}
     """.trimIndent()
 
+    @Test fun noChordMarksAreNoChords() {
+        // N.C. and a repeat show over the words, but are not in the song's list of chords.
+        assertEquals(listOf("C", "Dm"), ChordPro.parse("[C]Een [N.C.]twee [Dm]drie [x2]").chords)
+    }
+
     @Test fun chordPro() {
         val sheet = ChordPro.parse(pro)
         assertEquals("Blue Hour", sheet.title)

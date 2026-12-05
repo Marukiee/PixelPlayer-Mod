@@ -85,4 +85,16 @@
     <string name="sonos_favorite_room_hint">Tap to play alone</string>
     <string name="sonos_cd_favorite">Favorite</string>
     <string name="sonos_favorite_gone">The rooms of this favorite were not found</string>
+    <!-- Mod: what other speakers play, and following one (Keep playing this) -->
+    <string name="sonos_follow_cannot_skip">%1$s can\'t skip here</string>
+    <string name="sonos_now_paused">Paused</string>
+    <string name="sonos_source_queue">Sonos queue</string>
+    <string name="sonos_source_spotify">Spotify</string>
+    <string name="sonos_source_radio">Radio</string>
+    <string name="sonos_source_tv">TV</string>
+    <string name="sonos_source_line_in">Line-in</string>
+    <string name="sonos_source_other">Playing</string>
+    <string name="sonos_keep_playing">Keep playing this</string>
+    <string name="sonos_play_mine_here">Play my music here</string>
+    <string name="sonos_follow_plays_on">%1$s plays on</string>
 </resources>
