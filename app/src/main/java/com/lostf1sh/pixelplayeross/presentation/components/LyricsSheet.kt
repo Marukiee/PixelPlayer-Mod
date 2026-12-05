@@ -1559,7 +1559,7 @@ fun SyncedLyricsList(
     }
     // Mod: an intro, a line of only chords or tab lights up in its turn (the time the sheet's timing gave it).
     val timedExtras = remember(chordLyrics) {
-        chordLyrics?.lines?.flatMap { l -> (l.before + l.after).mapNotNull { e -> e.ms?.takeIf { e.kind != ChordKind.Section && e.kind != ChordKind.Blank } } }
+        chordLyrics?.lines?.flatMap { l -> (l.before + l.after).mapNotNull { e -> e.lightsAt?.takeIf { e.kind != ChordKind.Section && e.kind != ChordKind.Blank } } }
             ?.distinct()?.sorted().orEmpty()
     }
     val extraNowMs by remember(timedExtras, lines, positionProvider) {
@@ -1726,7 +1726,7 @@ fun SyncedLyricsList(
                         else -> Alignment.Start
                     }
                     lineChords?.before?.forEach { extra ->
-                        val now = extra.ms != null && extra.ms == extraNowMs
+                        val now = extra.lightsAt != null && extra.lightsAt == extraNowMs
                         ChordExtraRow(
                             extra.line, if (now) accentColor else extraText, if (now) chordSpec!!.playingColor else extraChord,
                             textStyle, chordSpec!!.unfold, chordSpec.onChord, align = extraAlign
@@ -1769,18 +1769,23 @@ fun SyncedLyricsList(
                             onClick = { onLineClick(line) }
                         )
                     } else {
-                        BubblesLine(
-                            positionFlow = playbackPositionFlow,
-                            time = line.time,
-                            color = LocalContentColor.current.copy(alpha = 0.6f),
-                            nextTime = lineEndTimeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                            modifier = parallaxModifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                        )
+                        // Mod: a pause the sheet plays a part of only chords or tab in makes room as the chords come in:
+                        // that part stands right below already, and the next line moves into the pause's place.
+                        val pausePart = chordSpec != null && chordLyrics?.pauses?.contains(index) == true
+                        Box(if (pausePart) Modifier.closing(chordSpec!!.unfold) else Modifier) {
+                            BubblesLine(
+                                positionFlow = playbackPositionFlow,
+                                time = line.time,
+                                color = LocalContentColor.current.copy(alpha = 0.6f),
+                                nextTime = lineEndTimeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                                modifier = parallaxModifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            )
+                        }
                     }
                     lineChords?.after?.forEach { extra ->
-                        val now = extra.ms != null && extra.ms == extraNowMs
+                        val now = extra.lightsAt != null && extra.lightsAt == extraNowMs
                         ChordExtraRow(
                             extra.line, if (now) accentColor else extraText, if (now) chordSpec!!.playingColor else extraChord,
                             textStyle, chordSpec!!.unfold, chordSpec.onChord, align = extraAlign

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Makes two made-up test songs with synced lyrics and a chord sheet each, for the chords on the lyrics page.
+# Makes made-up test songs with synced lyrics and a chord sheet each, for the chords on the lyrics page.
 # usage: make_songs.sh OUT_DIR   (then push OUT_DIR/music to /sdcard/Music/ChordTest and OUT_DIR/chords to the app)
 set -e
 OUT=${1:?out dir}; mkdir -p $OUT/music $OUT/chords
@@ -29,8 +29,43 @@ cat > "$OUT/music/Paper Lanterns.lrc" <<'LRC'
 [00:26.00]Paper lanterns, carry us home
 LRC
 
+# Pauses (empty timed lines) where the sheet plays only chords: an intro, a solo and an outro. With chords on the
+# bubbles make room for them.
+cat > "$OUT/music/Lantern Light.lrc" <<'LRC'
+[00:00.00]
+[00:06.00]Lantern light across the bay
+[00:10.00]Waiting for the boats to stay
+[00:14.00]
+[00:24.00]Lantern light, show the way
+[00:28.00]
+LRC
+
 tone 220 "Night Signal" "Kestrel Bay" "Harbour Lights" "Night Signal"
 tone 330 "Paper Lanterns" "Odile Brandt Trio" "Blue Hour" "Paper Lanterns"
+tone 294 "Lantern Light" "Odile Brandt Trio" "Blue Hour" "Lantern Light"
+cat > "$OUT/chords/Odile Brandt Trio, Lantern Light.cho" <<'CHO'
+{title: Lantern Light}
+{artist: Odile Brandt Trio}
+{album: Blue Hour}
+{key: G}
+
+{comment: Intro}
+[G] [C] [G] [D]
+
+{comment: Verse}
+[G]Lantern light a[C]cross the bay
+[Em]Waiting for the [D]boats to stay
+
+{comment: Solo}
+[G] [C] [Em] [D]
+[C] [D] [G]
+
+{comment: Chorus}
+[C]Lantern light, [D]show the [G]way
+
+{comment: Outro}
+[G] [C] [G]
+CHO
 # A third song without any lyrics, for the chord sheet on its own.
 ffmpeg -nostdin -loglevel error -y -f lavfi -i "sine=frequency=262:duration=75" -ac 2 -ar 44100 \
   -metadata title="Harbour Waltz" -metadata artist="Kestrel Bay" -metadata album="Harbour Lights" "$OUT/music/Harbour Waltz.flac"

@@ -172,6 +172,9 @@ internal fun Modifier.opening(f: () -> Float): Modifier = layout { measurable, c
     layout(placeable.width, h) { placeable.placeWithLayer(0, h - placeable.height) { alpha = k * k } }
 }
 
+/** The other way round: there with chords off, making room as they come in (the bubbles of a pause the sheet plays a part in). */
+internal fun Modifier.closing(f: () -> Float): Modifier = opening { 1f - f() }
+
 /**
  * A tap on a chord shows how to play it and goes no further, so the line isn't sought to; any other tap passes on to
  * the line as always.

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.0-mod.47",
+    "en": {
+      "new": [
+        "Instrumental chords replace the pause"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Instrumentale akkoorden vervangen de pauze"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.46",
     "en": {
       "new": [

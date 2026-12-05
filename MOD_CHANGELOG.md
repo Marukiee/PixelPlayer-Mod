@@ -1,3 +1,5 @@
+- Akkoorden: waar het blad een intro, solo of outro met alleen akkoorden speelt, maken de pauzebolletjes plaats voor dat stuk; het licht op vanaf de pauze
+
 - Akkoorden: een echt blad gaat altijd voor een automatisch gemaakt blad uit je akkoordenmap
 
 - Song radio: in het menu van elk nummer, alleen artiesten die erop lijken
