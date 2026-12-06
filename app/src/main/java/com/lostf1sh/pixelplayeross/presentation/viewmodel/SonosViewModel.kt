@@ -138,6 +138,7 @@ class SonosViewModel @Inject constructor(
     fun connect(groupId: String) = controller.connect(groupId)
     /** Mod: what other speakers play (read while Connect is open), and following one as it plays. */
     val others: StateFlow<Map<String, com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow>> = controller.others
+    val pausedBriefly: StateFlow<Set<String>> = controller.pausedBriefly
     fun follow(groupId: String) = controller.follow(groupId)
     fun switchToPhone() = controller.switchToPhone()
     fun setGroupVolume(volume: Int) = controller.setGroupVolume(volume)

@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.8.0-mod.52",
+    "en": {
+      "new": [
+        "Speaker menu grows from its dots",
+        "Spotify-style playing bars"
+      ],
+      "fixed": [
+        "Short pause keeps the song",
+        "No more speaker type pills"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Speakermenu groeit uit de puntjes",
+        "Afspeelbalkjes zoals Spotify"
+      ],
+      "fixed": [
+        "Korte pauze houdt het nummer",
+        "Geen pilletjes met speakersoort"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.51",
     "en": {
       "new": [

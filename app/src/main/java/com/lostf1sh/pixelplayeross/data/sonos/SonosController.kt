@@ -604,14 +604,31 @@ class SonosController @Inject constructor(
     /** Read by the media session's player on every call: while true, the phone only shows and controls the speaker. */
     val isFollowingSpeaker: Boolean get() = _followed.value != null
 
+    /** When each group was last seen playing, by the lead's uuid, for [pausedBriefly]. */
+    private val lastPlayingAt = HashMap<String, Long>()
+
+    private val _pausedBriefly = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * Groups in [others] that are paused but played less than [PAUSE_GRACE_MS] ago: Connect keeps their song (Mark,
+     * 2026-12-06: a short pause should not make the song go). A speaker already paused when Connect opens has no line.
+     */
+    val pausedBriefly: StateFlow<Set<String>> = _pausedBriefly.asStateFlow()
+
     private suspend fun readOthers() {
         val skip = active?.takeIf { !it.speakerLed }?.group?.coordinatorUuid
         val groups = _groups.value.filter { it.coordinatorUuid != skip }
-        if (groups.isEmpty()) { _others.value = emptyMap(); return }
+        if (groups.isEmpty()) { _pausedBriefly.value = emptySet(); _others.value = emptyMap(); return }
         val read = withContext(Dispatchers.IO) {
             coroutineScope { groups.map { g -> async { g.coordinatorUuid to readNow(g.coordinator.host) } }.awaitAll() }
         }
-        _others.value = read.mapNotNull { (uuid, now) -> now?.takeIf { it.hasContent }?.let { uuid to it.copy(positionMs = 0) } }.toMap()
+        val found = read.mapNotNull { (uuid, now) -> now?.takeIf { it.hasContent }?.let { uuid to it.copy(positionMs = 0) } }.toMap()
+        val at = now()
+        found.forEach { (uuid, now) -> if (now.state == SpeakerNow.State.Playing) lastPlayingAt[uuid] = at }
+        _pausedBriefly.value = found.filter { (uuid, now) ->
+            now.state == SpeakerNow.State.Paused && lastPlayingAt[uuid]?.let { at - it < PAUSE_GRACE_MS } == true
+        }.keys
+        _others.value = found
     }
 
     /** Only reads: GetTransportInfo, GetPositionInfo and GetMediaInfo on a group's lead. Null when it does not answer. */
@@ -1580,6 +1597,8 @@ class SonosController @Inject constructor(
         /** Every fourth poll, about every four and a half seconds. */
         private const val GROUP_POLL_TICKS = 4
         private const val GROUP_WATCH_MS = 3_000L
+        /** How long a paused speaker keeps its song in Connect after it was last seen playing. */
+        private const val PAUSE_GRACE_MS = 120_000L
         private const val FOLLOW_POLL_MS = 1_000L
         private const val FOLLOW_DRIFT_MS = 1_500L
         private const val FOLLOW_TAP_QUIET_MS = 4_000L

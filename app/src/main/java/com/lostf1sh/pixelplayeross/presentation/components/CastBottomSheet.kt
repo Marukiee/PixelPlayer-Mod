@@ -267,6 +267,7 @@ fun CastBottomSheet(
     val sonosFavorites by sonosViewModel.favorites.collectAsStateWithLifecycle()
     val sonosGroups by sonosViewModel.groups.collectAsStateWithLifecycle()
     val sonosOthers by sonosViewModel.others.collectAsStateWithLifecycle()
+    val sonosPausedBriefly by sonosViewModel.pausedBriefly.collectAsStateWithLifecycle()
     val sonosScanning by sonosViewModel.isScanning.collectAsStateWithLifecycle()
     val sonosOnHomeNetwork by sonosViewModel.onHomeNetwork.collectAsStateWithLifecycle()
     val sonosSession by sonosViewModel.session.collectAsStateWithLifecycle()
@@ -640,6 +641,7 @@ fun CastBottomSheet(
                                     favorites = sonosFavorites,
                                     onHomeNetwork = sonosOnHomeNetwork,
                                     others = sonosOthers,
+                                    pausedBriefly = sonosPausedBriefly,
                                     onKeepPlaying = { group -> sonosViewModel.follow(group.id) },
                                     onPlayMineHere = { group -> sonosViewModel.connect(group.id) },
                                     onToggleFavorite = sonosViewModel::toggleFavorite,

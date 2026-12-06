@@ -121,6 +121,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -184,6 +185,8 @@ internal fun SonosDeviceSection(
     onHomeNetwork: Boolean = true,
     /** Mod: what each group plays that is not this phone's music, by the lead's uuid. */
     others: Map<String, SpeakerNow> = emptyMap(),
+    /** Mod: groups in [others] that paused only a moment ago; they keep their song. */
+    pausedBriefly: Set<String> = emptySet(),
     onKeepPlaying: (SonosGroup) -> Unit = {},
     onPlayMineHere: (SonosGroup) -> Unit = onSelectGroup,
 ) {
@@ -255,18 +258,20 @@ internal fun SonosDeviceSection(
                 val group = row.group
                 val isActive = session?.group?.coordinatorUuid == group.coordinatorUuid
                 val context = LocalContext.current
-                // What another app plays here, only while it plays (Mark: a paused speaker needs no line). A playing
-                // speaker asks first; a paused one simply takes the music.
+                // What another app plays here: while it plays, and for a short while after it paused (Mark, 2026-12-06:
+                // a short pause keeps the song; a speaker that was already paused has no line). A playing speaker asks
+                // first; a paused one simply takes the music.
                 val now = (if (isActive && session?.speakerLed != true) null else others[group.coordinatorUuid])
-                    ?.takeIf { it.state == SpeakerNow.State.Playing }
+                    ?.takeIf { it.state == SpeakerNow.State.Playing || group.coordinatorUuid in pausedBriefly }
                 val asks = now?.state == SpeakerNow.State.Playing && !isActive
                 val choiceOpen = asks && choiceFor == group.coordinatorUuid
+                // Only the room this phone plays on says how it is; the kind of speaker (Era 100, One) is gone, so the
+                // song has the room (Mark: those pills are not important).
                 val status = when {
                     isActive && session?.isConnecting == true -> stringResource(R.string.sonos_connecting)
                     isActive && session?.isPlaying == true -> stringResource(R.string.sonos_playing)
                     isActive -> stringResource(R.string.sonos_paused)
-                    else -> group.members.mapNotNull { it.model }.distinct().joinToString(" + ")
-                        .ifBlank { stringResource(R.string.sonos_section_title) }
+                    else -> null
                 }
                 OutputRow(
                     title = group.stackedNames,
@@ -274,7 +279,7 @@ internal fun SonosDeviceSection(
                     icon = if (group.members.size > 1) Icons.Rounded.SpeakerGroup else Icons.Rounded.Speaker,
                     isSelected = isActive,
                     isBusy = isActive && session?.isConnecting == true,
-                    nowLine = now?.line(context),
+                    nowLine = now?.song(now.source.label(context)),
                     nowPlaying = now?.state == SpeakerNow.State.Playing,
                     onClick = {
                         if (asks) choiceFor = if (choiceOpen) null else group.coordinatorUuid else onSelectGroup(group)
@@ -293,17 +298,21 @@ internal fun SonosDeviceSection(
                                 onEditGroup = { onEditGroup(group) },
                                 onUngroup = { onUngroup(group) },
                                 onStop = onStop,
-                                onToggleFavorite = { onToggleFavorite(row.memberIds) }
+                                onToggleFavorite = { onToggleFavorite(row.memberIds) },
+                                // The choice grows out of the same dots, so both menus of a room open the same way.
+                                choice = {
+                                    SpeakerChoice(
+                                        expanded = choiceOpen,
+                                        heading = group.shortName + " · " + (now?.song(now.source.label(context)) ?: ""),
+                                        onDismiss = { choiceFor = null },
+                                        onKeepPlaying = { choiceFor = null; onKeepPlaying(group) },
+                                        onPlayMine = { choiceFor = null; onPlayMineHere(group) },
+                                        onShowing = it
+                                    )
+                                }
                             )
                         }
                     }
-                )
-                SpeakerChoice(
-                    expanded = choiceOpen,
-                    heading = group.shortName + " · " + (now?.song(now.source.label(context)) ?: ""),
-                    onDismiss = { choiceFor = null },
-                    onKeepPlaying = { choiceFor = null; onKeepPlaying(group) },
-                    onPlayMine = { choiceFor = null; onPlayMineHere(group) }
                 )
             }
             is SonosRow.Apart -> OutputRow(
@@ -378,19 +387,25 @@ private fun FavoriteStar(visible: Boolean, tint: Color) {
 @Composable
 private fun FavoriteRowMenu(name: String, tint: Color, onPlay: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val gone = remember { mutableFloatStateOf(0f) }
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.sonos_more_options, name), tint = tint)
+            Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.sonos_more_options, name),
+                tint = tint,
+                modifier = Modifier.graphicsLayer { alpha = 1f - gone.floatValue }
+            )
         }
-        DropdownMenu(
+        GrowingMenu(
             expanded = open,
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            SonosMenuItem(stringResource(R.string.sonos_menu_play_favorite), Icons.Rounded.PlayArrow) { open = false; onPlay() }
-            SonosMenuItem(stringResource(R.string.sonos_menu_unfavorite), Icons.Rounded.StarBorder) { open = false; onRemove() }
-        }
+            onDismiss = { open = false },
+            entries = listOf(
+                GrowingMenuEntry(stringResource(R.string.sonos_menu_play_favorite), Icons.Rounded.PlayArrow, onPlay),
+                GrowingMenuEntry(stringResource(R.string.sonos_menu_unfavorite), Icons.Rounded.StarBorder, onRemove)
+            ),
+            onShowing = { gone.floatValue = it }
+        )
     }
 }
 
@@ -477,53 +492,42 @@ private fun SonosRowMenu(
     onUngroup: () -> Unit,
     onStop: () -> Unit,
     favorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {}
+    onToggleFavorite: () -> Unit = {},
+    /** Mod: another menu that grows out of these dots; it is handed how far the dots are gone. */
+    choice: (@Composable ((Float) -> Unit) -> Unit)? = null
 ) {
     var open by remember { mutableStateOf(false) }
+    // How far the dots have handed over to an open menu: they fade into it and come back as it folds away.
+    val goneMenu = remember { mutableFloatStateOf(0f) }
+    val goneChoice = remember { mutableFloatStateOf(0f) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(
                 Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.sonos_more_options, group.displayName),
-                tint = tint
+                tint = tint,
+                modifier = Modifier.graphicsLayer { alpha = 1f - maxOf(goneMenu.floatValue, goneChoice.floatValue) }
             )
         }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            val close: (() -> Unit) -> () -> Unit = { action -> { open = false; action() } }
-            if (!isActive) SonosMenuItem(stringResource(R.string.sonos_menu_play_here), Icons.Rounded.PlayArrow, close(onPlayHere))
+        val entries = buildList {
+            if (!isActive) add(GrowingMenuEntry(stringResource(R.string.sonos_menu_play_here), Icons.Rounded.PlayArrow, onPlayHere))
             if (playingName != null) {
-                SonosMenuItem(
-                    stringResource(R.string.sonos_menu_add_to_playing, playingName),
-                    Icons.Rounded.AddLink,
-                    close(onAddToPlaying)
+                add(GrowingMenuEntry(stringResource(R.string.sonos_menu_add_to_playing, playingName), Icons.Rounded.AddLink, onAddToPlaying))
+            }
+            add(GrowingMenuEntry(stringResource(R.string.sonos_menu_edit_group), Icons.Rounded.Link, onEditGroup))
+            if (group.members.size > 1) add(GrowingMenuEntry(stringResource(R.string.sonos_menu_ungroup), Icons.Rounded.LinkOff, onUngroup))
+            if (isActive) add(GrowingMenuEntry(stringResource(R.string.sonos_menu_stop), Icons.Rounded.PhoneAndroid, onStop))
+            add(
+                GrowingMenuEntry(
+                    stringResource(if (favorite) R.string.sonos_menu_unfavorite else R.string.sonos_menu_favorite),
+                    if (favorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
+                    onToggleFavorite
                 )
-            }
-            SonosMenuItem(stringResource(R.string.sonos_menu_edit_group), Icons.Rounded.Link, close(onEditGroup))
-            if (group.members.size > 1) {
-                SonosMenuItem(stringResource(R.string.sonos_menu_ungroup), Icons.Rounded.LinkOff, close(onUngroup))
-            }
-            if (isActive) SonosMenuItem(stringResource(R.string.sonos_menu_stop), Icons.Rounded.PhoneAndroid, close(onStop))
-            SonosMenuItem(
-                stringResource(if (favorite) R.string.sonos_menu_unfavorite else R.string.sonos_menu_favorite),
-                if (favorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
-                close(onToggleFavorite)
             )
         }
+        GrowingMenu(expanded = open, onDismiss = { open = false }, entries = entries, onShowing = { goneMenu.floatValue = it })
+        choice?.invoke { goneChoice.floatValue = it }
     }
-}
-
-@Composable
-private fun SonosMenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
-        leadingIcon = { Icon(icon, contentDescription = null) },
-        onClick = onClick
-    )
 }
 
 /**
@@ -565,13 +569,14 @@ internal fun BoxScope.DeviceIconBackdrop(active: Boolean, color: Color) {
 @Composable
 private fun OutputRow(
     title: String,
-    status: String,
+    /** The pill under the name; null for none (a Sonos room this phone does not play on). */
+    status: String?,
     icon: ImageVector,
     isSelected: Boolean,
     isBusy: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Mod: what another app plays on this speaker, under its status; with bars while it plays. */
+    /** Mod: what another app plays on this speaker, under its name; Spotify's bars move while it plays and sink when paused. */
     nowLine: String? = null,
     nowPlaying: Boolean = false,
     trailing: (@Composable (Color) -> Unit)? = null
@@ -631,9 +636,7 @@ private fun OutputRow(
                 }
             }
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .animateContentSize(RowSizeSpec),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
@@ -643,26 +646,42 @@ private fun OutputRow(
                     color = onContainer,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                AnimatedContent(
-                    targetState = status,
-                    transitionSpec = {
-                        (fadeIn(sonosMotion.defaultEffectsSpec()) + slideInVertically(sonosMotion.defaultSpatialSpec()) { it / 2 }) togetherWith
-                            (fadeOut(sonosMotion.fastEffectsSpec()) + slideOutVertically(sonosMotion.fastSpatialSpec()) { -it / 2 })
-                    },
-                    label = "outputRowStatus"
-                ) { text ->
-                    BadgeChip(text = text, icon = R.drawable.rounded_wifi_24, contentColor = onContainer)
+                // The pill and the song open and close in one movement with the row (the row's height follows them), and
+                // keep their last words while they close.
+                var lastStatus by remember { mutableStateOf(status) }
+                if (status != null) lastStatus = status
+                AnimatedVisibility(
+                    visible = status != null,
+                    enter = expandVertically(RowSizeSpec) + fadeIn(sonosMotion.defaultEffectsSpec()),
+                    exit = shrinkVertically(RowSizeSpec) + fadeOut(sonosMotion.fastEffectsSpec())
+                ) {
+                    AnimatedContent(
+                        targetState = lastStatus.orEmpty(),
+                        transitionSpec = {
+                            (fadeIn(sonosMotion.defaultEffectsSpec()) + slideInVertically(sonosMotion.defaultSpatialSpec()) { it / 2 }) togetherWith
+                                (fadeOut(sonosMotion.fastEffectsSpec()) + slideOutVertically(sonosMotion.fastSpatialSpec()) { -it / 2 })
+                        },
+                        modifier = Modifier.padding(top = 4.dp),
+                        label = "outputRowStatus"
+                    ) { text ->
+                        BadgeChip(text = text, icon = R.drawable.rounded_wifi_24, contentColor = onContainer)
+                    }
                 }
-                if (nowLine != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (nowPlaying) {
-                            PlayingBars(color = speakerPlayingGreen(), modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
+                var lastLine by remember { mutableStateOf(nowLine) }
+                if (nowLine != null) lastLine = nowLine
+                AnimatedVisibility(
+                    visible = nowLine != null,
+                    enter = expandVertically(RowSizeSpec) + fadeIn(sonosMotion.defaultEffectsSpec()),
+                    exit = shrinkVertically(RowSizeSpec) + fadeOut(sonosMotion.fastEffectsSpec())
+                ) {
+                    Row(
+                        modifier = Modifier.padding(top = if (status != null) 6.dp else 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayingBars(playing = nowPlaying, color = speakerPlayingGreen(), modifier = Modifier.size(11.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
                         Text(
-                            text = nowLine,
+                            text = lastLine.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = onContainer.copy(alpha = 0.75f),
                             maxLines = 1,
@@ -1391,31 +1410,65 @@ private fun GroupSpeakerRow(speaker: SonosSpeaker, checked: Boolean, locked: Boo
 private fun speakerPlayingGreen(): Color =
     if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF7BD88F) else Color(0xFF1B7A35)
 
-/** Mod: three small bars that move while a speaker plays; still when animations are off. */
+/**
+ * Mod: Spotify's equaliser, as SpotCopy measured it (Components.kt there, recorded at 60 frames a second; Mark, 2026-12-06:
+ * Spotify's moves less smoothly and looks better). Three square bars run in straight lines through five set heights, one
+ * every 0.258 s, so the pattern repeats every 1.29 s. Paused they sink to three small squares in 0.13 s, and rise into the
+ * pattern again from its start in 0.15 s. Still at different heights when animations are off.
+ */
 @Composable
-private fun PlayingBars(color: Color, modifier: Modifier = Modifier) {
-    val moving = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val transition = rememberInfiniteTransition(label = "playingBars")
-    val heights = listOf(0.55f to 520, 0.9f to 430, 0.7f to 610).mapIndexed { i, (start, ms) ->
-        if (!moving) remember { mutableFloatStateOf(start) } else transition.animateFloat(
-            initialValue = 0.3f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(ms, delayMillis = i * 90), RepeatMode.Reverse),
-            label = "bar$i"
-        )
+private fun PlayingBars(playing: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val still = !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val level = remember { Animatable(if (playing) 1f else 0f) }
+    val time = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        // From standing still the pattern starts over, as on Spotify; a pause undone while sinking just goes on.
+        if (playing && level.value < 0.05f) time.floatValue = 0f
+        level.animateTo(if (playing) 1f else 0f, tween(if (playing) 150 else 130, easing = FastOutSlowInEasing))
     }
-    Canvas(modifier = modifier) {
-        val gap = size.width * 0.18f
-        val bar = (size.width - gap * 2) / 3
-        heights.forEachIndexed { i, h ->
-            val height = size.height * h.value
-            drawRoundRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(i * (bar + gap), size.height - height),
-                size = androidx.compose.ui.geometry.Size(bar, height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bar / 2, bar / 2)
-            )
+    // The clock runs while the bars move, and on while they sink after a pause.
+    LaunchedEffect(playing, still) {
+        if (still) return@LaunchedEffect
+        var last = 0L
+        while (playing || level.value > 0f) {
+            withFrameNanos { n -> if (last != 0L) time.floatValue += (n - last) / 1e9f; last = n }
         }
     }
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val lv = level.value
+        val t = time.floatValue
+        BAR_X.forEachIndexed { i, x ->
+            val move = if (still) BAR_STILL[i] else barHeight(t, i)
+            val f = BAR_MIN + (move - BAR_MIN) * lv
+            drawRect(color, androidx.compose.ui.geometry.Offset(x * w, (1f - f) * h), androidx.compose.ui.geometry.Size(0.19f * w, f * h))
+        }
+    }
+}
+
+// Spotify's bars: 0.19 of the box wide at 0.06, 0.41 and 0.75; paused they are squares 0.19 high.
+private val BAR_X = floatArrayOf(0.06f, 0.41f, 0.75f)
+private val BAR_STILL = floatArrayOf(0.55f, 0.9f, 0.4f)
+private const val BAR_MIN = 0.19f
+private const val BAR_STEP = 0.258f
+
+/** Each bar's five heights in a round, in levels from 0 (the square) to 3 (the full box), measured off Spotify. */
+private val BAR_KEYS = arrayOf(
+    floatArrayOf(0f, 2f, 1f, 3f, 1.75f),
+    floatArrayOf(2f, 1f, 2f, 0f, 3f),
+    floatArrayOf(2f, 0f, 3f, 2f, 1f),
+)
+
+/** A bar's height (share of the box) at [t] seconds: straight from one set height to the next, round after round. */
+private fun barHeight(t: Float, i: Int): Float {
+    val keys = BAR_KEYS[i]
+    val at = t / BAR_STEP
+    val k = at.toInt()
+    val from = keys[k % keys.size]
+    val to = keys[(k + 1) % keys.size]
+    val lv = from + (to - from) * (at - k)
+    return BAR_MIN + (1f - BAR_MIN) * lv / 3f
 }
 
 /**
@@ -1428,24 +1481,17 @@ private fun SpeakerChoice(
     heading: String,
     onDismiss: () -> Unit,
     onKeepPlaying: () -> Unit,
-    onPlayMine: () -> Unit
+    onPlayMine: () -> Unit,
+    onShowing: (Float) -> Unit = {}
 ) {
-    DropdownMenu(
+    GrowingMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        offset = DpOffset(16.dp, 0.dp)
-    ) {
-        Text(
-            text = heading,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 280.dp)
-        )
-        SonosMenuItem(stringResource(R.string.sonos_keep_playing), Icons.Rounded.Speaker, onKeepPlaying)
-        SonosMenuItem(stringResource(R.string.sonos_play_mine_here), Icons.Rounded.PlayArrow, onPlayMine)
-    }
+        onDismiss = onDismiss,
+        heading = heading,
+        entries = listOf(
+            GrowingMenuEntry(stringResource(R.string.sonos_keep_playing), Icons.Rounded.Speaker, onKeepPlaying),
+            GrowingMenuEntry(stringResource(R.string.sonos_play_mine_here), Icons.Rounded.PlayArrow, onPlayMine)
+        ),
+        onShowing = onShowing
+    )
 }

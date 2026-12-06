@@ -1,3 +1,8 @@
+- Connect: het ⋮-menu van een speaker groeit uit zijn eigen knop en vouwt er weer in terug, zonder schaduw die erin springt; de keuze bij een spelende speaker opent net zo
+- Connect: geen pilletjes meer met het soort speaker; onder de kamer staat alleen wat er speelt
+- Connect: een speaker die even pauzeert houdt zijn nummer nog twee minuten, de balkjes zakken dan tot blokjes
+- Connect: de balkjes bij wat er speelt bewegen zoals die van Spotify
+
 - Instellingen: Appearance heet nu Look and language, met Light or dark, Pure black, Colour en Language bovenaan, net als in Drip en Tandem
 - Your artists this week: weer foto's van de artiesten; Deezer staat standaard aan, en anders komt de foto van je Navidrome-server of een albumhoes van de artiest
 - Onboarding: de volgende-knop draait niet meer rond
