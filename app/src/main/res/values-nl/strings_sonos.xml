@@ -87,6 +87,7 @@
     <string name="sonos_favorite_gone">De kamers van deze favoriet zijn niet gevonden</string>
     <!-- Mod: wat andere speakers spelen, en er een volgen (Keep playing this) -->
     <string name="sonos_follow_cannot_skip">%1$s kan hier niet overslaan</string>
+    <string name="sonos_follow_cannot_change_queue">%1$s nam die wijziging in de wachtrij niet aan</string>
     <string name="sonos_now_paused">Gepauzeerd</string>
     <string name="sonos_source_queue">Sonos-wachtrij</string>
     <string name="sonos_source_spotify">Spotify</string>

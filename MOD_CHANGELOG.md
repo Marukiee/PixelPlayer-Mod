@@ -1,3 +1,8 @@
+- Keep playing this: de wachtrij van de speaker staat in de wachtrij, met de kamer erboven; tik een nummer en de speaker speelt het
+- Keep playing this: nummers verslepen, wegvegen, als volgende zetten of de wachtrij legen gebeurt op de speaker zelf
+- Speelt PixelPlayer op een speaker en verplaatst of schrapt een andere app daar nummers, dan neemt je eigen wachtrij dat over
+- Keep playing this: de songtekst (en de akkoorden) van een nummer dat je zelf hebt, lopen mee met de speaker
+
 - Connect: het ⋮-menu van een speaker groeit uit zijn eigen knop en vouwt er weer in terug, zonder schaduw die erin springt; de keuze bij een spelende speaker opent net zo
 - Connect: geen pilletjes meer met het soort speaker; onder de kamer staat alleen wat er speelt
 - Connect: een speaker die even pauzeert houdt zijn nummer nog twee minuten, de balkjes zakken dan tot blokjes

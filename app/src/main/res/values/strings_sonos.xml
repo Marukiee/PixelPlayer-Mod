@@ -87,6 +87,7 @@
     <string name="sonos_favorite_gone">The rooms of this favorite were not found</string>
     <!-- Mod: what other speakers play, and following one (Keep playing this) -->
     <string name="sonos_follow_cannot_skip">%1$s can\'t skip here</string>
+    <string name="sonos_follow_cannot_change_queue">%1$s didn\'t take that change to its queue</string>
     <string name="sonos_now_paused">Paused</string>
     <string name="sonos_source_queue">Sonos queue</string>
     <string name="sonos_source_spotify">Spotify</string>

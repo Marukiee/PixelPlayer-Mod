@@ -13,7 +13,7 @@ FAKE_SONOS_OTHERS=1: other apps play on two rooms, for Connect's "what plays her
 plays its own Sonos queue of four made-up songs (playing, loops), Kitchen a paused made-up Spotify song. Covers are
 plain coloured squares at /art/<n>.png. Living room stays free for PixelPlayer.
 """
-import json, os, struct, zlib
+import json, os, re, struct, zlib
 import random
 import sys
 import threading
@@ -216,12 +216,37 @@ def av_transport(sp, action, a):
         dur = parse_hms(res.get("duration", "0:03:00"))
         art = didl.find(".//{urn:schemas-upnp-org:metadata-1-0/upnp/}albumArtURI")
         sp["cover"] = art.text.split("/rest/")[0] if art is not None else None
-        sp["queue"].append({"uri": a["EnqueuedURI"], "title": title, "duration": dur, "mime": res.get("protocolInfo")})
+        sp["queue"].append({"uri": a["EnqueuedURI"], "title": title, "duration": dur, "mime": res.get("protocolInfo"),
+                            "meta": a["EnqueuedURIMetaData"]})
         n = len(sp["queue"])
         return {"FirstTrackNumberEnqueued": str(n), "NumTracksAdded": "1", "NewQueueLength": str(n)}
     if action == "RemoveAllTracksFromQueue":
         sp.update(queue=[], track=0, state="STOPPED")
         set_pos(sp, 0)
+        return {}
+    if action == "RemoveTrackFromQueue":
+        # ObjectID "Q:0/n", n counted from 1; the playing song keeps playing, its number shifts when one before it goes.
+        n = int(a["ObjectID"].rsplit("/", 1)[1]) - 1
+        q = sp["queue"]
+        if not 0 <= n < len(q):
+            raise Fault(701)
+        q.pop(n)
+        if n < sp["track"]:
+            sp["track"] -= 1
+        return {"NewUpdateID": "2"}
+    if action == "ReorderTracksInQueue":
+        # Moves NumberOfTracks songs from StartingIndex to before InsertBefore, both numbered as before the move (from 1).
+        start, count, before = int(a["StartingIndex"]) - 1, int(a["NumberOfTracks"]), int(a["InsertBefore"]) - 1
+        q = sp["queue"]
+        if not (0 <= start and start + count <= len(q) and 0 <= before <= len(q)):
+            raise Fault(701)
+        playing = q[sp["track"]] if 0 <= sp["track"] < len(q) else None
+        moved = q[start:start + count]
+        rest = q[:start] + q[start + count:]
+        at = before - (count if before > start else 0)
+        q[:] = rest[:at] + moved + rest[at:]
+        if playing is not None:
+            sp["track"] = next(i for i, t in enumerate(q) if t is playing)
         return {}
     if action == "RemoveTrackRangeFromQueue":
         start, count = int(a["StartingIndex"]), int(a["NumberOfTracks"])
@@ -302,6 +327,21 @@ def handle(sp, service, action, a):
             return {}
     if service == "ZoneGroupTopology" and action == "GetZoneGroupState":
         return {"ZoneGroupState": topology()}
+    if service == "ContentDirectory" and action == "Browse" and a.get("ObjectID") == "Q:0":
+        # The group's queue, as the Sonos app and a following app read it: one DIDL item per song, its address in res.
+        q = BY_UUID[sp["coordinator"]]["queue"]
+        start, count = int(a.get("StartingIndex") or 0), int(a.get("RequestedCount") or 100) or 100
+        items = []
+        for n, t in enumerate(q[start:start + count], start + 1):
+            inner = re.search(r"<item[^>]*>(.*)</item>", t.get("meta") or "", re.S)
+            body = inner.group(1) if inner else "<dc:title>%s</dc:title>" % escape(t.get("title", ""))
+            body = re.sub(r"<res[^>]*>.*?</res>", "", body, flags=re.S)
+            items.append('<item id="Q:0/%d" parentID="Q:0" restricted="true"><res protocolInfo="http-get:*:audio/flac:*" '
+                         'duration="%s">%s</res>%s</item>' % (n, hms(t["duration"]), escape(t["uri"]), body))
+        result = ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+                  'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+                  + "".join(items) + "</DIDL-Lite>")
+        return {"Result": result, "NumberReturned": str(len(items)), "TotalMatches": str(len(q)), "UpdateID": "1"}
     raise Fault(401)
 
 

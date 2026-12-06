@@ -20,6 +20,8 @@ enum class SonosService(val controlPath: String, val urn: String) {
         "urn:schemas-upnp-org:service:GroupRenderingControl:1"
     ),
     ZONE_GROUP_TOPOLOGY("/ZoneGroupTopology/Control", "urn:schemas-upnp-org:service:ZoneGroupTopology:1"),
+    /** Mod: only to read a followed speaker's own queue. */
+    CONTENT_DIRECTORY("/MediaServer/ContentDirectory/Control", "urn:schemas-upnp-org:service:ContentDirectory:1"),
 }
 
 /** A UPnP fault or network failure. [upnpCode] is the speaker's errorCode (701, 714, ...) when it sent one. */

@@ -6,6 +6,8 @@ import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.sonos.FollowedSpeaker
 import com.lostf1sh.pixelplayeross.data.sonos.SPEAKER_SONG
 import com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow
+import com.lostf1sh.pixelplayeross.data.sonos.SpeakerQueue
+import com.lostf1sh.pixelplayeross.data.sonos.SpeakerQueueItem
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /*
@@ -44,6 +46,44 @@ fun FollowedSpeaker.asSong(context: Context): Song = Song(
     contentUriString = "",
     albumArtUriString = now.art,
     duration = now.durationMs,
+    mimeType = null,
+    bitrate = null,
+    sampleRate = null,
+)
+
+/**
+ * The followed speaker's queue as the player's queue: its own songs, with the song it plays as [asSong] (so the queue and
+ * the player agree on which one plays). Without a queue (radio, Spotify, a single stream) only the song that plays.
+ */
+fun FollowedSpeaker.queueSongs(queue: SpeakerQueue?, context: Context): List<Song> {
+    if (queue == null || queue.items.isEmpty()) return listOf(asSong(context))
+    // Each song keeps its id when songs move around it (the queue's rows follow their song, a drag or swipe stays on
+    // it): its address, and how many times that address came before, never its place. Only a hash of the address, as
+    // a Navidrome address holds the login and ids can end up in a log.
+    val seen = HashMap<String, Int>()
+    return queue.items.mapIndexed { i, item ->
+        val address = item.uri.ifEmpty { listOf(item.title, item.artist, item.album).joinToString("|") }
+        val n = seen.merge(address, 1, Int::plus)!!
+        val key = Integer.toHexString(address.hashCode()) + "#$n|" + item.title
+        if (i == queue.index) asSong(context) else item.asSong(key, group.displayName)
+    }
+}
+
+/** Where the followed speaker's song is in [queueSongs]. */
+fun SpeakerQueue?.shownIndex(): Int = if (this == null || items.isEmpty()) 0 else index
+
+/** A song from a followed speaker's queue, shown in the queue; a tap plays it on the speaker. */
+private fun SpeakerQueueItem.asSong(key: String, room: String): Song = Song(
+    id = SPEAKER_SONG + "q|" + key,
+    title = title.ifEmpty { room },
+    artist = artist,
+    artistId = -1L,
+    album = album,
+    albumId = -1L,
+    path = "",
+    contentUriString = "",
+    albumArtUriString = art,
+    duration = durationMs,
     mimeType = null,
     bitrate = null,
     sampleRate = null,

@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.8.0-mod.53",
+    "en": {
+      "new": [
+        "Speaker queue while following",
+        "Move songs on the speaker",
+        "Lyrics while following a speaker"
+      ],
+      "fixed": [
+        "Other apps' queue changes come through"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Wachtrij van de speaker bij volgen",
+        "Nummers verplaatsen op de speaker",
+        "Songtekst bij volgen van speaker"
+      ],
+      "fixed": [
+        "Wachtrijwijzigingen van andere apps komen door"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.52",
     "en": {
       "new": [

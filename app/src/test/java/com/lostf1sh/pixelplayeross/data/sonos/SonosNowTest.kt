@@ -61,4 +61,39 @@ class SonosNowTest {
         assertEquals("Salt & Smoke", now.title)
         assertNull(now.art)
     }
+
+    @Test fun theSpeakersOwnQueue() {
+        // A Browse of Q:0 as a speaker answers it (the Result unescaped once): made-up songs, one cover as a path on the speaker.
+        fun item(n: Int, title: String, artist: String, art: String) =
+            "<item id=\"Q:0/$n\" parentID=\"Q:0\" restricted=\"true\"><res protocolInfo=\"http-get:*:audio/flac:*\" duration=\"0:03:0$n\">" +
+                "http://nas.example/rest/stream?id=$n&amp;c=x</res><upnp:albumArtURI>$art</upnp:albumArtURI><dc:title>$title</dc:title>" +
+                "<upnp:class>object.item.audioItem.musicTrack</upnp:class><dc:creator>$artist</dc:creator><upnp:album>Harbour Lights</upnp:album></item>"
+        val xml = "<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\">" +
+            item(1, "Night Signal", "Kestrel Bay", "/getaa?u=1") + item(2, "Salt &amp; Smoke", "Ruby Ash", "https://img.example/2.jpg") + "</DIDL-Lite>"
+        val queue = SpeakerNow.queueItems(xml, "10.0.0.5:1400")
+        assertEquals(2, queue.size)
+        assertEquals("Night Signal", queue[0].title)
+        assertEquals("Kestrel Bay", queue[0].artist)
+        assertEquals("Harbour Lights", queue[0].album)
+        assertEquals("http://10.0.0.5:1400/getaa?u=1", queue[0].art)
+        assertEquals(181_000L, queue[0].durationMs)
+        assertEquals("http://nas.example/rest/stream?id=1&c=x", queue[0].uri)
+        assertEquals("Salt & Smoke", queue[1].title)
+        assertTrue(SpeakerNow.queueItems("", "h").isEmpty())
+        // Where the song is in that queue comes with the position, counted from 1.
+        val now = SpeakerNow.parse(mapOf("CurrentTransportState" to "PLAYING"), mapOf("Track" to "2", "TrackMetaData" to meta("Salt &amp; Smoke")),
+            mapOf("CurrentURI" to "x-rincon-queue:RINCON_1#0"), "h")!!
+        assertEquals(2, now.trackNumber)
+        assertEquals(SpeakerNow.Source.Queue, now.source)
+    }
+
+    @Test fun aSongInTheSpeakersQueueIsTheOneThePhoneSent() {
+        val sent = "http://nas.example/rest/stream?u=x&t=y&s=z&id=abc123&f=json"
+        // Another order of the options, or another login: the same Navidrome song.
+        assertTrue(SonosController.sameTrack(sent, "http://nas.example/rest/stream?id=abc123&u=q"))
+        assertFalse(SonosController.sameTrack(sent, "http://nas.example/rest/stream?id=def456&u=x"))
+        // The speaker wraps a Spotify song in its own prefix and options.
+        assertTrue(SonosController.sameTrack("spotify%3atrack%3a7made7up7", "x-sonos-spotify:spotify%3atrack%3a7made7up7?sid=9&flags=8224"))
+        assertFalse(SonosController.sameTrack("spotify%3atrack%3a7made7up7", "x-sonos-spotify:spotify%3atrack%3a8other8?sid=9"))
+    }
 }

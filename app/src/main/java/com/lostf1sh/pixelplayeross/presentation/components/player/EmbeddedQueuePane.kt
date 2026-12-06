@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.isSpeakerSong
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -534,7 +535,7 @@ fun EmbeddedQueuePane(
                                     swipeStateIdentity = itemStableKey,
                                     onDismissSong = { onRemoveSong(song.id) },
                                     isFromPlaylist = false,
-                                    onMoreOptionsClick = { onSongInfoClick(song) },
+                                    onMoreOptionsClick = { if (!song.isSpeakerSong) onSongInfoClick(song) },
                                     dragHandle = {
                                         IconButton(
                                             onClick = {},

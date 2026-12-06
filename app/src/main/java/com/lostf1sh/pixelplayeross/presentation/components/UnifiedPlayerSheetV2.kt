@@ -195,7 +195,9 @@ fun UnifiedPlayerSheetV2(
             }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = PlayerUiSheetSliceV2())
-    val currentQueueSourceName = playerUiSheetSlice.currentQueueSourceName
+    // Mod: following a speaker, its queue is named after its room.
+    val followedRoom by playerViewModel.followedRoom.collectAsStateWithLifecycle()
+    val currentQueueSourceName = followedRoom ?: playerUiSheetSlice.currentQueueSourceName
     val preparingSongId = playerUiSheetSlice.preparingSongId
 
     val currentSheetContentState by playerViewModel.sheetState.collectAsStateWithLifecycle()

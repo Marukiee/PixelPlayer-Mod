@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.isSpeakerSong
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -883,7 +884,7 @@ fun QueueBottomSheet(
                                         isUserQueued = canReorder && song.id in userQueueSongIds,
                                         onSwipedCardBounds = { swipedCardBounds = it },
                                         isFromPlaylist = true,
-                                        onMoreOptionsClick = { onSongInfoClick(song) },
+                                        onMoreOptionsClick = { if (!song.isSpeakerSong) onSongInfoClick(song) },
                                         dragHandle = {
                                             IconButton(
                                                 onClick = {},

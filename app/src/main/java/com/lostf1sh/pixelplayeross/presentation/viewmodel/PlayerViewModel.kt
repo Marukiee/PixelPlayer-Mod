@@ -46,6 +46,7 @@ import com.lostf1sh.pixelplayeross.data.model.Artist
 import com.lostf1sh.pixelplayeross.data.model.FolderSource
 import com.lostf1sh.pixelplayeross.data.model.Genre
 import com.lostf1sh.pixelplayeross.data.model.Lyrics
+import com.lostf1sh.pixelplayeross.data.model.preferLocalCopies
 import com.lostf1sh.pixelplayeross.data.model.LyricsSourcePreference
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import com.lostf1sh.pixelplayeross.data.model.Song
@@ -316,7 +317,7 @@ class PlayerViewModel @Inject constructor(
     private val _playerUiState = MutableStateFlow(PlayerUiState())
     val playerUiState: StateFlow<PlayerUiState> = _playerUiState.asStateFlow()
 
-    // Mod: while a speaker is followed the player shows only its song; the phone's own queue waits underneath.
+    // Mod: while a speaker is followed the player shows its song and its own queue; the phone's own queue waits underneath.
     private val realQueueFlow: StateFlow<ImmutableList<Song>> = _playerUiState
         .map { it.currentPlaybackQueue }
         .distinctUntilChanged()
@@ -325,23 +326,39 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = persistentListOf()
         )
-    val queueFlow: StateFlow<ImmutableList<Song>> = CombinedState(realQueueFlow, sonosController.followed) { queue, followed ->
-        if (followed == null) queue else persistentListOf(followed.asSong(context))
+    private val followedWithQueue = CombinedState(sonosController.followed, sonosController.followedQueue) { followed, queue ->
+        followed to queue
     }
+    val queueFlow: StateFlow<ImmutableList<Song>> = CombinedState(realQueueFlow, followedWithQueue) { queue, (followed, speakerQueue) ->
+        if (followed == null) queue else followed.queueSongs(speakerQueue, context).toImmutableList()
+    }
+
+    /** Mod: the room a followed speaker is in, the name over its queue; null when no speaker is followed. */
+    val followedRoom: StateFlow<String?> = sonosController.followed
+        .map { it?.group?.displayName }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /**
      * Mod: what the player shows. While a speaker is followed (Keep playing this) that is the speaker's song and state;
      * the phone's own song waits underneath, paused, and comes back when following ends. The view model's own logic
      * reads the phone's state from [playbackStateHolder].
      */
-    val stablePlayerState: StateFlow<StablePlayerState> = CombinedState(
-        playbackStateHolder.stablePlayerState, sonosController.followed
-    ) { real, followed ->
+    /**
+     * Mod: the lyrics of a followed speaker's song when the library has that song (Mark, 2026-12-06: following a speaker the
+     * lyrics stayed empty), so the lyrics and the chords on them come along. Found by the Navidrome stream another app sent
+     * the speaker, else by title and artist; null while looking and for a song the library doesn't have.
+     */
+    private val followedLyrics = MutableStateFlow<Lyrics?>(null)
+
+    private val followedPlayerState: StateFlow<StablePlayerState> = CombinedState(
+        playbackStateHolder.stablePlayerState, followedWithQueue
+    ) { real, (followed, speakerQueue) ->
         if (followed == null) real else {
             val playing = followed.now.state == com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow.State.Playing
             real.copy(
                 currentSong = followed.asSong(context),
-                currentMediaItemIndex = 0,
+                currentMediaItemIndex = speakerQueue.shownIndex(),
                 isPlaying = playing,
                 playWhenReady = playing,
                 totalDuration = followed.now.durationMs,
@@ -350,6 +367,9 @@ class PlayerViewModel @Inject constructor(
                 isLoadingLyrics = false,
             )
         }
+    }
+    val stablePlayerState: StateFlow<StablePlayerState> = CombinedState(followedPlayerState, followedLyrics) { state, lyrics ->
+        if (lyrics == null || state.currentSong?.isSpeakerSong != true) state else state.copy(lyrics = lyrics)
     }
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
@@ -983,6 +1003,21 @@ class PlayerViewModel @Inject constructor(
     init {
         viewModelScope.launch { offerToRestoreInterruptedSaves() }
         listeningStatsTracker.initialize(viewModelScope)
+        // Mod: the lyrics of a followed speaker's song, looked up once per song.
+        viewModelScope.launch {
+            sonosController.followed
+                .map { followed -> followed?.let { it.songKey to it.now } }
+                .distinctUntilChanged { a, b -> a?.first == b?.first }
+                .collectLatest { song ->
+                    followedLyrics.value = null
+                    val now = song?.second ?: return@collectLatest
+                    followedLyrics.value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            libraryCopyOf(now)?.let { musicRepository.getLyrics(song = it, sourcePreference = lyricsSourcePreference.value) }
+                        }.getOrNull()
+                    }
+                }
+        }
         // Mod: a followed speaker's position, also when it is paused (the phone's ticker only runs while playing).
         viewModelScope.launch {
             sonosController.followed.collect { followed ->
@@ -2101,6 +2136,12 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         indexInQueue: Int? = null
     ) {
+        // Mod: a song of a followed speaker's queue (a tap in the queue, a swipe of the cover): the speaker plays it.
+        if (song.isSpeakerSong) {
+            val index = indexInQueue ?: queueFlow.value.indexOfFirst { it.id == song.id }
+            if (index >= 0) sonosController.followJumpTo(index)
+            return
+        }
         if (cancelPendingQueueBuild) {
             cancelPendingFullQueuePlayback()
         }
@@ -2262,6 +2303,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeSongFromQueue(songId: String) {
+        // Mod: following a speaker, the song comes out of the speaker's own queue.
+        if (sonosController.isFollowingSpeaker) {
+            sonosController.followRemove(queueFlow.value.indexOfFirst { it.id == songId })
+            return
+        }
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
             mediaController = mediaController,
@@ -2286,6 +2332,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
+        if (sonosController.isFollowingSpeaker) {
+            sonosController.followMove(fromIndex, toIndex)
+            return
+        }
         mediaController?.let { controller ->
             if (fromIndex >= 0 && fromIndex < controller.mediaItemCount &&
                 toIndex >= 0 && toIndex < controller.mediaItemCount) {
@@ -3555,6 +3605,11 @@ class PlayerViewModel @Inject constructor(
 
     /** Mod: a swipe on a song in the queue that queues it moves it to the end of the songs you queued yourself. */
     fun queueSongFromQueueSwipe(song: Song) {
+        // Mod: a song of a followed speaker's queue goes right after the one that plays there.
+        if (song.isSpeakerSong) {
+            sonosController.followPlayNext(queueFlow.value.indexOfFirst { it.id == song.id })
+            return
+        }
         addSongToQueue(song)
         sendToast(context.getString(R.string.toast_added_to_queue))
     }
@@ -4538,6 +4593,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearQueueExceptCurrent() {
+        if (sonosController.isFollowingSpeaker) {
+            sonosController.followClearUpcoming()
+            return
+        }
         val controller = mediaController ?: return
         val currentSongIndex = controller.currentMediaItemIndex
         if (currentSongIndex == C.INDEX_UNSET) return
@@ -5285,6 +5344,29 @@ class PlayerViewModel @Inject constructor(
     /**
      * Fetches the lyrics for the current song from the remote service.
      */
+    /**
+     * Mod: the library's own copy of what a followed speaker plays, as SpotCopy finds it: by the Navidrome stream another
+     * app sent the speaker, else by title and artist (loosely, so punctuation and case don't matter). A local file goes
+     * before a server copy, for its own lyrics.
+     */
+    private suspend fun libraryCopyOf(now: com.lostf1sh.pixelplayeross.data.sonos.SpeakerNow): Song? {
+        val library = musicRepository.getAllSongsOnce()
+        val streamId = Regex("/rest/stream(?:\\.view)?\\?(?:[^#]*&)?id=([^&]+)").find(now.trackUri)?.groupValues?.get(1)
+        if (streamId != null) {
+            val uri = com.lostf1sh.pixelplayeross.data.navidrome.NavidromeSongUri.build(streamId)
+            library.firstOrNull { it.id == "navidrome_$streamId" || it.contentUriString == uri }
+                ?.let { return listOf(it).preferLocalCopies(library).first() }
+        }
+        fun loose(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        val title = loose(now.title)
+        val artist = loose(now.artist)
+        if (title.isEmpty()) return null
+        val match = library.firstOrNull { song ->
+            loose(song.title) == title && (artist.isEmpty() || loose(song.artist).let { it.isNotEmpty() && (it.contains(artist) || artist.contains(it)) })
+        } ?: return null
+        return listOf(match).preferLocalCopies(library).first()
+    }
+
     fun fetchLyricsForCurrentSong(forcePickResults: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong ?: return
         if (currentSong.isSpeakerSong) return

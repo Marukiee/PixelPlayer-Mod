@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.isSpeakerSong
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
@@ -385,7 +386,8 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
             val onPlayCounter = remember(playerViewModel) { playerViewModel::playCounted }
             val onRequestSavePlaylist = remember(onLaunchSaveQueueOverlay) {
                 { songs: List<Song>, defName: String, onConf: (String, Set<String>) -> Unit ->
-                    onLaunchSaveQueueOverlay(songs, defName, onConf)
+                    // Mod: a followed speaker's queue is not songs of the library, so it can't become a playlist.
+                    if (songs.none { it.isSpeakerSong }) onLaunchSaveQueueOverlay(songs, defName, onConf)
                 }
             }
             val onQueueStartDrag = remember(onBeginQueueDrag) { { onBeginQueueDrag() } }

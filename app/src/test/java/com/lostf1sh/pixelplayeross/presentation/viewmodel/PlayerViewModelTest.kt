@@ -260,7 +260,11 @@ class PlayerViewModelTest {
             mockMediaControllerFactory,
             testDispatchers,
             mockk(relaxed = true),
-            mockk(relaxed = true) { every { followed } returns kotlinx.coroutines.flow.MutableStateFlow(null) }
+            mockk(relaxed = true) {
+                every { followed } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+                every { followedQueue } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+                every { isFollowingSpeaker } returns false
+            }
         )
     }
 

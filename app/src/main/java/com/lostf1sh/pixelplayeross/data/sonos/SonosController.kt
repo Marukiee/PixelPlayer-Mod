@@ -223,6 +223,8 @@ class SonosController @Inject constructor(
         var speakerLed = false
         /** Mod: until when a reading may not undo what the user just did (the speaker takes a moment). */
         var quietUntil = 0L
+        /** Mod: until when a reading of the followed queue may not undo a move or removal the user just made. */
+        var queueQuietUntil = 0L
     }
 
     private data class LocalState(
@@ -604,6 +606,15 @@ class SonosController @Inject constructor(
     /** Read by the media session's player on every call: while true, the phone only shows and controls the speaker. */
     val isFollowingSpeaker: Boolean get() = _followed.value != null
 
+    private val _followedQueue = MutableStateFlow<SpeakerQueue?>(null)
+
+    /**
+     * The followed speaker's own queue and where it is in it, while it plays its queue (Mark, 2026-12-06: following a
+     * speaker that another app filled, the queue stayed empty). The other app put its upcoming songs there, so the player
+     * shows them as the queue; null when the speaker plays something else (the radio, Spotify, a single stream).
+     */
+    val followedQueue: StateFlow<SpeakerQueue?> = _followedQueue.asStateFlow()
+
     /** When each group was last seen playing, by the lead's uuid, for [pausedBriefly]. */
     private val lastPlayingAt = HashMap<String, Long>()
 
@@ -677,7 +688,112 @@ class SonosController @Inject constructor(
             )
             onFollowChanged?.invoke()
             refreshVolumes(s)
+            refreshFollowedQueue(s, first)
             startFollowPolling(s)
+        }
+    }
+
+    /**
+     * Reads the followed speaker's own queue when it plays from it: only reads (a Browse of "Q:0"). Nothing to read when it
+     * plays something else; a speaker that does not answer keeps the queue it showed.
+     */
+    private suspend fun refreshFollowedQueue(s: ActiveSession, read: SpeakerNow, force: Boolean = false) {
+        if (read.source != SpeakerNow.Source.Queue) { _followedQueue.value = null; return }
+        if (!force && now() < s.queueQuietUntil) return
+        val items = readSpeakerQueue(s.group.coordinator.host) ?: return
+        if (active !== s || (!force && now() < s.queueQuietUntil)) return
+        val index = (read.trackNumber - 1).takeIf { it in items.indices }
+        _followedQueue.value = if (items.isEmpty() || index == null) null else SpeakerQueue(items, index)
+    }
+
+    /** A speaker's own queue (a Browse of "Q:0", page by page), or null when it does not answer. Only reads. */
+    private suspend fun readSpeakerQueue(host: String): List<SpeakerQueueItem>? {
+        val items = ArrayList<SpeakerQueueItem>()
+        return runCatching {
+            while (items.size < FOLLOW_QUEUE_LIMIT) {
+                val out = soap.callQuick(
+                    host, SonosService.CONTENT_DIRECTORY, "Browse",
+                    "ObjectID" to "Q:0", "BrowseFlag" to "BrowseDirectChildren",
+                    "Filter" to "dc:title,res,dc:creator,upnp:album,upnp:albumArtURI",
+                    "StartingIndex" to items.size, "RequestedCount" to 100, "SortCriteria" to ""
+                )
+                val page = SpeakerNow.queueItems(out["Result"].orEmpty(), host)
+                items += page
+                val total = out["TotalMatches"]?.toIntOrNull() ?: items.size
+                if (page.isEmpty() || items.size >= total) break
+            }
+            items
+        }.getOrNull()
+    }
+
+    /**
+     * Mod: a song of the followed speaker's queue moved (dragged in the queue): the speaker's queue moves it too
+     * (ReorderTracksInQueue), and the app that filled it takes the new order over (Mark, 2026-12-06). The queue shows the
+     * move at once. Only songs after the one that plays move; the playing one stays where it is.
+     */
+    fun followMove(from: Int, to: Int) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val queue = _followedQueue.value ?: return
+        if (from == to || from !in queue.items.indices || to !in queue.items.indices) return
+        if (from <= queue.index || to <= queue.index) return
+        _followedQueue.value = SpeakerQueue(queue.items.toMutableList().apply { add(to, removeAt(from)) }, queue.index)
+        // Before which song (by its number before the move) it goes: past its own place counts one further.
+        val insertBefore = if (to > from) to + 2 else to + 1
+        editFollowedQueue(s) {
+            avt(s, "ReorderTracksInQueue", "StartingIndex" to from + 1, "NumberOfTracks" to 1, "InsertBefore" to insertBefore, "UpdateID" to 0)
+        }
+    }
+
+    /** Mod: a song taken out of the followed speaker's queue (swiped away). Never the one that plays. */
+    fun followRemove(index: Int) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val queue = _followedQueue.value ?: return
+        if (index !in queue.items.indices || index <= queue.index) return
+        _followedQueue.value = SpeakerQueue(queue.items.toMutableList().apply { removeAt(index) }, queue.index)
+        editFollowedQueue(s) { avt(s, "RemoveTrackFromQueue", "ObjectID" to "Q:0/${index + 1}", "UpdateID" to 0) }
+    }
+
+    /** Mod: a song of the followed speaker's queue to right after the one that plays. */
+    fun followPlayNext(index: Int) {
+        val queue = _followedQueue.value ?: return
+        if (index > queue.index + 1) followMove(index, queue.index + 1)
+    }
+
+    /** Mod: everything after the playing song out of the followed speaker's queue. */
+    fun followClearUpcoming() {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val queue = _followedQueue.value ?: return
+        val after = queue.items.size - queue.index - 1
+        if (after <= 0) return
+        _followedQueue.value = SpeakerQueue(queue.items.take(queue.index + 1), queue.index)
+        editFollowedQueue(s) {
+            avt(s, "RemoveTrackRangeFromQueue", "UpdateID" to 0, "StartingIndex" to queue.index + 2, "NumberOfTracks" to after)
+        }
+    }
+
+    /** Sends a change of the followed queue, then reads the queue again; a reading in between can't undo it. */
+    private fun editFollowedQueue(s: ActiveSession, edit: suspend () -> Unit) {
+        s.queueQuietUntil = now() + FOLLOW_QUEUE_EDIT_QUIET_MS
+        val name = s.group.coordinator.name
+        command(s) {
+            runCatching { edit() }.onFailure { toast(context.getString(R.string.sonos_follow_cannot_change_queue, name)) }
+            readNow(s.group.coordinator.host)?.let { refreshFollowedQueue(s, it, force = true) }
+            s.queueQuietUntil = 0L
+        }
+    }
+
+    /** A song in the followed speaker's queue was tapped: the speaker plays it (Seek to its number, then Play). */
+    fun followJumpTo(index: Int) {
+        val s = active?.takeIf { it.speakerLed } ?: return
+        val queue = _followedQueue.value ?: return
+        if (index !in queue.items.indices || index == queue.index) return
+        s.quietUntil = now() + FOLLOW_SKIP_QUIET_MS
+        val name = s.group.coordinator.name
+        command(s) {
+            runCatching {
+                avt(s, "Seek", "Unit" to "TRACK_NR", "Target" to index + 1)
+                avt(s, "Play", "Speed" to 1)
+            }.onFailure { toast(context.getString(R.string.sonos_follow_cannot_skip, name)) }
         }
     }
 
@@ -689,6 +805,7 @@ class SonosController @Inject constructor(
         s.pollJob = scope.launch {
             var tick = 0
             var failures = 0
+            var queueReadAt: Pair<Int, SpeakerNow.Source>? = null
             while (isActive && active === s) {
                 delay(FOLLOW_POLL_MS)
                 tick++
@@ -699,6 +816,13 @@ class SonosController @Inject constructor(
                 }
                 failures = 0
                 showReading(s, read)
+                // The queue again when the speaker moved to another song, and every few seconds, as the app that filled it
+                // adds the rest of its songs in the background.
+                val at = read.trackNumber to read.source
+                if (at != queueReadAt || tick % FOLLOW_QUEUE_TICKS == 0) {
+                    queueReadAt = at
+                    refreshFollowedQueue(s, read)
+                }
                 if (tick % GROUP_POLL_TICKS == 0) {
                     refreshVolumes(s)
                     runCatching { withContext(Dispatchers.Default) { discovery.readGroups(s.group.coordinator.host) } }
@@ -799,6 +923,7 @@ class SonosController @Inject constructor(
 
     private fun stopFollowingState() {
         listenOwnWhileFollowing(null)
+        _followedQueue.value = null
         if (_followed.value == null) return
         _followed.value = null
         _session.value = null
@@ -1404,6 +1529,8 @@ class SonosController @Inject constructor(
 
         if (index !in s.queue.indices) return
         val busy = now() - s.lastTrackCommandAt < TRACK_COMMAND_GRACE_MS || s.syncJob?.isActive == true
+        // Mod: another app that follows this speaker (or the Sonos app) moved or took out songs: take that over.
+        if (settled && !busy && tick % QUEUE_CHECK_TICKS == QUEUE_CHECK_TICKS - 1 && adoptSpeakerQueue(s)) return
         if (settled && !busy && !sameStream(s.queue[index].uri, trackUri)) {
             // The queue was edited in the Sonos app, so our copy is off: rebuild it from the phone.
             s.queue.clear()
@@ -1448,6 +1575,45 @@ class SonosController @Inject constructor(
             followLocal(s) { it.seekTo(it.currentPosition + offset) }
             s.speakerOffset.reset()
         }
+    }
+
+    /**
+     * Mod: the speaker's queue was changed by someone else: another app that follows this speaker (Keep playing this),
+     * or the Sonos app. A move or a removal is taken over, on the phone too, so its queue shows what the speaker will
+     * play (Mark, 2026-12-06: moving songs in the other app, this one should keep up). Anything else (a song the phone
+     * never sent) is left to the check that rebuilds the speaker's queue from the phone. True when something changed.
+     */
+    private suspend fun adoptSpeakerQueue(s: ActiveSession): Boolean {
+        val speaker = readSpeakerQueue(s.group.coordinator.host)?.map { it.uri } ?: return false
+        if (active !== s) return false
+        if (speaker.size == s.queue.size && speaker.indices.all { sameTrack(s.queue[it].uri, speaker[it]) }) return false
+        val left = s.queue.toMutableList()
+        val order = speaker.map { uri ->
+            left.firstOrNull { sameTrack(it.uri, uri) }?.also { left.remove(it) } ?: return false
+        }
+        s.queue.clear()
+        s.queue += order
+        saveSession(s)
+        followLocal(s) { player ->
+            val current = player.currentMediaItemIndex
+            if (current == C.INDEX_UNSET) return@followLocal
+            // Taken out on the speaker: out of the phone's upcoming songs too.
+            for (gone in left) {
+                val at = (current + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == gone.mediaId }
+                if (at != null) player.removeMediaItem(at)
+            }
+            // The rest in the speaker's order, right after the song that plays.
+            val playing = player.currentMediaItem?.mediaId ?: return@followLocal
+            val wanted = order.map { it.mediaId }
+            val from = wanted.indexOf(playing).takeIf { it >= 0 } ?: return@followLocal
+            var place = player.currentMediaItemIndex + 1
+            for (id in wanted.drop(from + 1)) {
+                val at = (place until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == id } ?: continue
+                if (at != place) player.moveMediaItem(at, place)
+                place++
+            }
+        }
+        return true
     }
 
     /**
@@ -1597,6 +1763,12 @@ class SonosController @Inject constructor(
         /** Every fourth poll, about every four and a half seconds. */
         private const val GROUP_POLL_TICKS = 4
         private const val GROUP_WATCH_MS = 3_000L
+        /** A followed speaker's queue is read again every this many polls, and up to this many songs. */
+        private const val FOLLOW_QUEUE_TICKS = 5
+        private const val FOLLOW_QUEUE_LIMIT = 500
+        private const val FOLLOW_QUEUE_EDIT_QUIET_MS = 4_000L
+        /** While the phone plays on a speaker, every this many polls it checks whether someone else changed the queue there. */
+        private const val QUEUE_CHECK_TICKS = 4
         /** How long a paused speaker keeps its song in Connect after it was last seen playing. */
         private const val PAUSE_GRACE_MS = 120_000L
         private const val FOLLOW_POLL_MS = 1_000L
@@ -1646,6 +1818,19 @@ class SonosController @Inject constructor(
          * because a speaker may hand the URL back with other encoding or parameter order.
          * When either id is unknown it assumes a match rather than rebuilding for nothing.
          */
+        /**
+         * Mod: whether a song in a speaker's queue is the one the phone sent: the same address, the same Navidrome song, or
+         * one address inside the other (the speaker wraps a Spotify song in its own prefix and options).
+         */
+        internal fun sameTrack(queued: String, reported: String): Boolean {
+            if (queued == reported) return true
+            val a = subsonicId(queued)
+            val b = subsonicId(reported)
+            if (a != null && b != null) return a == b
+            val core = queued.substringBefore('?')
+            return core.length > 8 && reported.contains(core)
+        }
+
         internal fun sameStream(queued: String, reported: String): Boolean {
             if (reported.isBlank()) return true
             val a = subsonicId(queued) ?: return true

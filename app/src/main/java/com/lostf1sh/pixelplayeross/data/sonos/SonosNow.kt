@@ -20,6 +20,8 @@ data class SpeakerNow(
     val positionMs: Long = 0,
     /** The address of the song that plays (a Navidrome stream from another app tells which song of yours it is). */
     val trackUri: String = "",
+    /** Mod: where the song is in the speaker's own queue, counted from 1; 0 when it does not say. */
+    val trackNumber: Int = 0,
 ) {
     enum class State { Playing, Paused, Stopped }
 
@@ -63,8 +65,30 @@ data class SpeakerNow(
             if (title == "NOT_IMPLEMENTED") title = ""
             return SpeakerNow(
                 state, source(media["CurrentURI"].orEmpty(), trackUri), title, artist, meta["album"].orEmpty(), art(meta["albumArtURI"], host),
-                ms(position["TrackDuration"]), ms(position["RelTime"]), trackUri,
+                ms(position["TrackDuration"]), ms(position["RelTime"]), trackUri, position["Track"]?.toIntOrNull() ?: 0,
             )
+        }
+
+        /**
+         * Mod: the songs of a speaker's own queue, from a Browse of "Q:0" (its Result, unescaped once). The phone apps put
+         * their whole queue there when they play on a speaker, so the app that follows it can show what comes next.
+         */
+        fun queueItems(xml: String, host: String): List<SpeakerQueueItem> {
+            if (xml.isEmpty()) return emptyList()
+            return Regex("<item[\\s>].*?</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { m ->
+                val item = m.value
+                val meta = didl(item)
+                val res = Regex("<res([^>]*)>(.*?)</res>", RegexOption.DOT_MATCHES_ALL).find(item)
+                val duration = res?.groupValues?.get(1)?.let { Regex("duration=\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
+                SpeakerQueueItem(
+                    title = meta["title"].orEmpty(),
+                    artist = meta["creator"].orEmpty(),
+                    album = meta["album"].orEmpty(),
+                    art = art(meta["albumArtURI"], host),
+                    durationMs = ms(duration),
+                    uri = res?.groupValues?.get(2)?.let(::unescape)?.trim().orEmpty(),
+                )
+            }.toList()
         }
 
         fun source(media: String, track: String): Source {
@@ -104,3 +128,16 @@ data class SpeakerNow(
             ?.let { (h, m, s) -> (h * 3600 + m * 60 + s) * 1000 } ?: 0
     }
 }
+
+/** Mod: one song in a speaker's own queue. */
+data class SpeakerQueueItem(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val art: String?,
+    val durationMs: Long,
+    val uri: String,
+)
+
+/** Mod: a followed speaker's own queue and the song it is at, counted from 0. */
+data class SpeakerQueue(val items: List<SpeakerQueueItem>, val index: Int)
