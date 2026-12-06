@@ -1222,6 +1222,12 @@ class SonosController @Inject constructor(
      */
     private suspend fun syncNow(s: ActiveSession, jump: Boolean, forceReset: Boolean) {
         s.appendJob?.cancel()
+        // Mod: first take over what another app changed in the speaker's queue since the last check, so the song
+        // numbers below are the speaker's (a skip right after a move there would seek the wrong song).
+        if (!forceReset && s.queue.isNotEmpty() && s.lastResetAt > 0) {
+            runCatching { adoptSpeakerQueue(s) }
+            if (active !== s) return
+        }
         val generation = s.syncGeneration
         val local = readLocal() ?: return
         val resolved = resolver.resolve(local.upcomingIds, local.spotifyTracks)
@@ -1587,6 +1593,11 @@ class SonosController @Inject constructor(
         val speaker = readSpeakerQueue(s.group.coordinator.host)?.map { it.uri } ?: return false
         if (active !== s) return false
         if (speaker.size == s.queue.size && speaker.indices.all { sameTrack(s.queue[it].uri, speaker[it]) }) return false
+        // Not one song of ours left: another app put its own queue there (also the same album from the same server).
+        if (speaker.isNotEmpty() && speaker.none { uri -> s.queue.any { sameTrack(it.uri, uri) } }) {
+            endSession(R.string.sonos_msg_taken_over, s.group.coordinator.name, pauseLocal = true)
+            return true
+        }
         val left = s.queue.toMutableList()
         val order = speaker.map { uri ->
             left.firstOrNull { sameTrack(it.uri, uri) }?.also { left.remove(it) } ?: return false
@@ -1826,10 +1837,24 @@ class SonosController @Inject constructor(
             if (queued == reported) return true
             val a = subsonicId(queued)
             val b = subsonicId(reported)
-            if (a != null && b != null) return a == b
+            if (a != null && b != null) {
+                // The same song sent by another app on the same Navidrome is not ours: its login salt (s) and app name
+                // (c) differ. Without that the other app taking the speaker over would look like a moved queue.
+                return a == b && listOf("s", "c").all { key ->
+                    val x = queryParam(queued, key)
+                    val y = queryParam(reported, key)
+                    x == null || y == null || x == y
+                }
+            }
             val core = queued.substringBefore('?')
             return core.length > 8 && reported.contains(core)
         }
+
+        private fun queryParam(uri: String, key: String): String? =
+            uri.substringAfter('?', "").substringBefore('#').split('&').firstNotNullOfOrNull { part ->
+                val (k, v) = part.split('=', limit = 2).let { it[0].removePrefix("amp;") to it.getOrElse(1) { "" } }
+                if (k == key) v else null
+            }
 
         internal fun sameStream(queued: String, reported: String): Boolean {
             if (reported.isBlank()) return true

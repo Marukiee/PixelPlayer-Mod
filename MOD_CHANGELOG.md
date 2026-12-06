@@ -1,3 +1,6 @@
+- Speelt PixelPlayer op een speaker en zet een andere app daar hetzelfde album op, dan laat PixelPlayer de speaker los in plaats van ermee te vechten
+- Overslaan vlak nadat een andere app de wachtrij op de speaker veranderde, komt op het goede nummer uit
+
 - Keep playing this: de wachtrij van de speaker staat in de wachtrij, met de kamer erboven; tik een nummer en de speaker speelt het
 - Keep playing this: nummers verslepen, wegvegen, als volgende zetten of de wachtrij legen gebeurt op de speaker zelf
 - Speelt PixelPlayer op een speaker en verplaatst of schrapt een andere app daar nummers, dan neemt je eigen wachtrij dat over

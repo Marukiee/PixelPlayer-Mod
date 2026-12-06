@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.8.0-mod.54",
+    "en": {
+      "fixed": [
+        "Lets go when another app takes over",
+        "Skip lands on the right song"
+      ]
+    },
+    "nl": {
+      "fixed": [
+        "Laat los als andere app overneemt",
+        "Overslaan komt op juiste nummer"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.53",
     "en": {
       "new": [

@@ -92,6 +92,10 @@ class SonosNowTest {
         // Another order of the options, or another login: the same Navidrome song.
         assertTrue(SonosController.sameTrack(sent, "http://nas.example/rest/stream?id=abc123&u=q"))
         assertFalse(SonosController.sameTrack(sent, "http://nas.example/rest/stream?id=def456&u=x"))
+        // The same song from the same server, sent by another app (its own salt and name): not ours.
+        val mine = "http://nas.example/rest/stream?u=m&t=1&s=salt1&c=PixelPlayer&id=abc123"
+        assertTrue(SonosController.sameTrack(mine, "http://nas.example/rest/stream?u=m&amp;t=1&amp;s=salt1&amp;c=PixelPlayer&amp;id=abc123"))
+        assertFalse(SonosController.sameTrack(mine, "http://nas.example/rest/stream?u=m&t=9&s=salt9&c=SpotCopy&id=abc123"))
         // The speaker wraps a Spotify song in its own prefix and options.
         assertTrue(SonosController.sameTrack("spotify%3atrack%3a7made7up7", "x-sonos-spotify:spotify%3atrack%3a7made7up7?sid=9&flags=8224"))
         assertFalse(SonosController.sameTrack("spotify%3atrack%3a7made7up7", "x-sonos-spotify:spotify%3atrack%3a8other8?sid=9"))
