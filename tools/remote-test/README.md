@@ -21,3 +21,17 @@ Twee emulators praten echt via Bluetooth met elkaar (netsim in de emulator), dus
 Zonder Bluetooth kan het ook over TCP: zet een poort in `Android/data/<pakket>/files/remote_listen_port.txt` op de speler en `127.0.0.1:<poort> naam` in `remote_hosts.txt` op de bediener, met `adb forward` en `adb reverse` ertussen.
 
 Op een echte Xperia met kabel kan Android het volume boven ongeveer 60% tegenhouden tot iemand de waarschuwing op die telefoon bevestigt; de Oppo meldt dat dan.
+
+## Eigen muziek bekijken en bedienen
+
+Een bediener die alleen meekijkt (zoals de Connect van de Mac) ziet wat de telefoon zelf speelt en kan die wachtrij aanpassen. Beide tests gaan over de TCP-route hierboven (`remote_listen_port.txt` met bijvoorbeeld `5590`, "Use this phone as remote player" aan, `adb forward tcp:5590 tcp:5590`):
+
+```bash
+python3 own_test.py 127.0.0.1:5590 move:5:1 remove:3 playnext:5 jump:2 next prev pause play clear
+```
+
+```bash
+python3 watch_test.py 127.0.0.1:5590
+```
+
+`own_test.py` toont na elke opdracht de wachtrij. `watch_test.py` zet twee meekijkers naast elkaar en laat dan een derde lijn overnemen en weer loslaten.

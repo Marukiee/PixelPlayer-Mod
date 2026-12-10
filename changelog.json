@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.8.0-mod.55",
+    "en": {
+      "new": [
+        "Others see and change your queue",
+        "Several devices can watch at once"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Anderen zien en wijzigen je wachtrij",
+        "Meerdere apparaten tegelijk meekijken"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.54",
     "en": {
       "fixed": [

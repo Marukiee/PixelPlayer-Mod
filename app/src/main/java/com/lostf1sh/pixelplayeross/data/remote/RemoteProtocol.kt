@@ -33,8 +33,42 @@ object RemoteProtocol {
     /** The player's system would not go as loud as asked: Android's hearing warning waits on its screen. */
     const val VOLUME_HELD = "volume_held"
 
-    fun hello(name: String, role: String): JSONObject =
+    /*
+     * Mod (Mark, 2026-12-10): the player's own music, so a controller that only looks (the Mac's Connect, another phone)
+     * sees what the phone plays by itself and can change that queue. A player that can do this says "own" in the caps
+     * of its hello; older apps ignore these messages and fields. Indices count from 0 in the player's whole queue.
+     */
+    /** Player to controller: a window of the player's own queue, sent on hello, when it changes and on [OWN_GET]. */
+    const val OWN_QUEUE = "own_queue"
+    /** Controller to player: send [OWN_QUEUE] now. */
+    const val OWN_GET = "own_get"
+    /** Controller to player: a change to the player's own queue (see [OwnCommand]). */
+    const val OWN = "own"
+    const val CAP_OWN = "own"
+
+    fun hello(name: String, role: String, caps: List<String> = emptyList()): JSONObject =
         JSONObject().put("t", HELLO).put("v", VERSION).put("name", name).put("role", role)
+            .apply { if (caps.isNotEmpty()) put("caps", JSONArray(caps)) }
+
+    /** The window of the own queue: [items] are the songs from [offset] on, of [total]; [index] plays. */
+    fun ownQueue(rev: Long, index: Int, offset: Int, total: Int, items: List<RemoteTrack>): JSONObject = JSONObject()
+        .put("t", OWN_QUEUE)
+        .put("rev", rev)
+        .put("index", index)
+        .put("offset", offset)
+        .put("total", total)
+        .put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+
+    fun ownGet(): JSONObject = JSONObject().put("t", OWN_GET)
+
+    /** A change to the player's own queue; [id] and [index] name the song (the occurrence of [id] nearest [index]). */
+    fun own(command: String, id: String? = null, index: Int = -1, to: Int = -1): JSONObject = JSONObject()
+        .put("t", OWN).put("do", command)
+        .apply {
+            if (id != null) put("id", id)
+            if (index >= 0) put("index", index)
+            if (to >= 0) put("to", to)
+        }
 
     fun queue(qid: Long, items: List<RemoteTrack>, index: Int, positionMs: Long, play: Boolean): JSONObject =
         JSONObject()
@@ -57,7 +91,7 @@ object RemoteProtocol {
     fun bye(): JSONObject = JSONObject().put("t", BYE)
     fun volumeHeld(): JSONObject = JSONObject().put("t", VOLUME_HELD)
 
-    fun state(state: RemotePlayerState): JSONObject = JSONObject()
+    fun state(state: RemotePlayerState, own: JSONObject? = null): JSONObject = JSONObject()
         .put("t", STATE)
         .put("qid", state.queueId)
         .put("id", state.currentId ?: JSONObject.NULL)
@@ -68,6 +102,11 @@ object RemoteProtocol {
         .put("playing", state.isPlaying)
         .put("vol", state.volumePercent)
         .put("steps", state.volumeSteps)
+        .apply { if (own != null) put("own", own) }
+
+    /** The "own" field of a state: what the player plays by itself, where in its own queue, and that queue's revision. */
+    fun ownNow(rev: Long, index: Int, song: RemoteTrack): JSONObject =
+        JSONObject().put("rev", rev).put("index", index).put("song", song.toJson())
 
     fun queued(qid: Long, missing: List<String>, found: Int): JSONObject =
         JSONObject().put("t", QUEUED).put("qid", qid).put("missing", JSONArray(missing)).put("found", found)
@@ -83,6 +122,23 @@ object RemoteProtocol {
         volumePercent = json.optInt("vol", -1).takeIf { it >= 0 },
         volumeSteps = json.optInt("steps", 0)
     )
+}
+
+/** The changes a controller can ask of the player's own queue, as the "do" of an [RemoteProtocol.OWN] message. */
+object OwnCommand {
+    /** Play the song [id]/[index] from its start. */
+    const val JUMP = "jump"
+    const val NEXT = "next"
+    /** Back to the start of the song after 3 s, else the song before. */
+    const val PREVIOUS = "prev"
+    /** Move the song [id]/[index] to "to"; both after the song that plays. */
+    const val MOVE = "move"
+    /** Take the song [id]/[index] out; never the one that plays. */
+    const val REMOVE = "remove"
+    /** Move the song [id]/[index] to right after the one that plays. */
+    const val PLAY_NEXT = "playnext"
+    /** Everything after the song that plays out. */
+    const val CLEAR = "clear"
 }
 
 /** What the player reports, about once a second and on every change. */

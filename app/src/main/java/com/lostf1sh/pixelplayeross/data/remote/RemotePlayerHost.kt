@@ -55,8 +55,12 @@ class RemotePlayerHost @Inject constructor(
     /** The phone that controls this one right now, or null. */
     val controllerName: StateFlow<String?> = _controllerName.asStateFlow()
 
-    private var link: RemoteLink? = null
-    private var linkJob: Job? = null
+    /**
+     * Mod: every open line. Lines that only look (the Mac's Connect, another phone's search) live side by side and all
+     * get the state; one of them at most is [session], the controller whose queue this phone plays.
+     */
+    private val links = mutableListOf<RemoteLink>()
+    private var session: RemoteLink? = null
     private var tickJob: Job? = null
     private var stateJob: Job? = null
     private var volumeCheckJob: Job? = null
@@ -69,6 +73,14 @@ class RemotePlayerHost @Inject constructor(
 
     /** One song this host put in the player: the player's media id, the controller's id, and where it was in the queue it sent. */
     private data class Placed(val mediaId: String, val remoteId: String, val sentIndex: Int)
+
+    /** Mod: bumped whenever this phone's own queue changes, so a controller knows its copy is old. */
+    private var ownRev = 0L
+    private var ownQueueJob: Job? = null
+    /** Songs of the own queue as they travel, by media id; filled from the database when the queue is sent. */
+    private val trackCache = object : LinkedHashMap<String, RemoteTrack>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RemoteTrack>?) = size > TRACK_CACHE_SIZE
+    }
 
     private var matcher: RemoteTrackMatcher? = null
     private var entities: Map<String, SongEntity> = emptyMap()
@@ -87,76 +99,102 @@ class RemotePlayerHost @Inject constructor(
             ) {
                 scheduleState()
             }
+            // Mod: the own queue changed (or moved on): the controller gets the new window.
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED)) ownRev++
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) scheduleOwnQueue()
         }
     }
 
-    /** A new controller dialled in; any earlier one is let go. May be called from any thread. */
+    /**
+     * A controller dialled in. It only looks until its hello asks for a session or it sends a queue; lines that look stay
+     * side by side (Mod, 2026-12-10: the Mac's Connect and another phone's search may both look at this phone). May be
+     * called from any thread.
+     */
     fun attach(newLink: RemoteLink) {
         scope.launch {
-            val old = link
-            link = newLink
-            if (old != null) {
-                old.send(RemoteProtocol.bye())
-                old.close()
+            links += newLink
+            // Too many lines that only look: the oldest of them goes (a session line always stays).
+            while (links.size > MAX_LINKS) {
+                val oldest = links.firstOrNull { it !== session && it !== newLink } ?: break
+                links.remove(oldest)
+                oldest.send(RemoteProtocol.bye())
+                oldest.close()
             }
-            // A phone that only looks around is not in control yet; its hello says when it takes over.
-            _controllerName.value = null
-            linkJob?.cancel()
-            tickJob?.cancel()
-            linkJob = launch {
+            launch {
                 newLink.messages.collect { message ->
                     runCatching { handle(newLink, message) }.onFailure { Timber.tag(TAG).w(it, "Could not carry out %s", message.optString("t")) }
                 }
-                if (link === newLink) {
-                    link = null
-                    _controllerName.value = null
-                    tickJob?.cancel()
-                }
+                dropLink(newLink)
             }
-            tickJob = launch {
-                while (isActive && link === newLink) {
-                    delay(TICK_MS)
-                    if (SystemClock.uptimeMillis() - newLink.lastReceivedAt > SILENT_LIMIT_MS) {
-                        Timber.tag(TAG).i("Controller went quiet, closing the line")
-                        newLink.close()
-                        break
+            if (tickJob?.isActive != true) {
+                tickJob = launch {
+                    while (isActive && links.isNotEmpty()) {
+                        delay(TICK_MS)
+                        val now = SystemClock.uptimeMillis()
+                        links.filter { now - it.lastReceivedAt > SILENT_LIMIT_MS }.forEach {
+                            Timber.tag(TAG).i("Controller went quiet, closing the line")
+                            dropLink(it)
+                            it.close()
+                        }
+                        sendState()
                     }
-                    sendState()
                 }
             }
         }
     }
 
-    /** The remote player was turned off: lets the controller know and stops listening to it. */
+    private fun dropLink(gone: RemoteLink) {
+        links.remove(gone)
+        if (session === gone) {
+            session = null
+            _controllerName.value = null
+        }
+    }
+
+    /** [from] takes over: it becomes the session, and an earlier session line is let go. Lines that only look stay. */
+    private fun takeOver(from: RemoteLink, name: String?) {
+        val old = session
+        session = from
+        _controllerName.value = name?.takeIf { it.isNotBlank() } ?: from.peerName
+        if (old != null && old !== from) {
+            links.remove(old)
+            old.send(RemoteProtocol.bye())
+            old.close()
+        }
+    }
+
+    /** The remote player was turned off: lets every controller know and stops listening to them. */
     fun detachAll() {
         scope.launch {
-            link?.let {
-                it.send(RemoteProtocol.bye())
-                delay(150)
-                it.close()
-            }
-            link = null
+            val all = links.toList()
+            links.clear()
+            session = null
             _controllerName.value = null
+            all.forEach { it.send(RemoteProtocol.bye()) }
+            delay(150)
+            all.forEach { it.close() }
         }
     }
 
     private suspend fun handle(from: RemoteLink, message: JSONObject) {
-        if (link !== from) return
+        if (from !in links) return
         when (message.optString("t")) {
             RemoteProtocol.HELLO -> {
-                if (message.optBoolean("session")) {
-                    _controllerName.value = message.optString("name").takeIf { it.isNotBlank() } ?: from.peerName
-                }
-                from.send(RemoteProtocol.hello(RemoteTransport.ownName(context), ROLE))
+                if (message.optBoolean("session")) takeOver(from, message.optString("name"))
+                from.send(RemoteProtocol.hello(RemoteTransport.ownName(context), ROLE, listOf(RemoteProtocol.CAP_OWN)))
                 ensurePlayer()
+                sendOwnQueue(from)
                 sendState()
             }
-            RemoteProtocol.PING -> sendState()
+            RemoteProtocol.PING -> sendState(from)
+            RemoteProtocol.OWN_GET -> sendOwnQueue(from)
+            RemoteProtocol.OWN -> ownCommand(message)
             RemoteProtocol.QUEUE -> {
-                if (_controllerName.value == null) _controllerName.value = from.peerName
+                if (session !== from) takeOver(from, null)
                 applyQueue(message)
             }
-            RemoteProtocol.JUMP -> jump(message)
+            // A jump names a song of the session's queue: only that controller can.
+            RemoteProtocol.JUMP -> if (from === session) jump(message)
             RemoteProtocol.PLAY -> ensurePlayer()?.let { p ->
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 if (p.playbackState == Player.STATE_ENDED) p.seekTo(p.currentMediaItemIndex, 0)
@@ -164,8 +202,11 @@ class RemotePlayerHost @Inject constructor(
             }
             RemoteProtocol.PAUSE -> ensurePlayer()?.pause()
             RemoteProtocol.SEEK -> ensurePlayer()?.seekTo(message.optLong("pos").coerceAtLeast(0))
-            RemoteProtocol.VOLUME -> setVolume(message.optInt("v", -1))
-            RemoteProtocol.BYE -> from.close()
+            RemoteProtocol.VOLUME -> setVolume(from, message.optInt("v", -1))
+            RemoteProtocol.BYE -> {
+                dropLink(from)
+                from.close()
+            }
         }
         if (message.optString("t") in COMMANDS) sendState()
     }
@@ -186,7 +227,7 @@ class RemotePlayerHost @Inject constructor(
             queueId = qid
             placed = emptyList()
             p.pause()
-            link?.send(RemoteProtocol.queued(qid, missing, 0))
+            session?.send(RemoteProtocol.queued(qid, missing, 0))
             return
         }
         // The wanted song, or the first one after it that is here; the song before it when none follows.
@@ -221,7 +262,7 @@ class RemotePlayerHost @Inject constructor(
         p.playWhenReady = playNow
         queueId = qid
         placed = newPlaced
-        link?.send(RemoteProtocol.queued(qid, missing, foundIndices.size))
+        session?.send(RemoteProtocol.queued(qid, missing, foundIndices.size))
         sendState()
     }
 
@@ -275,7 +316,7 @@ class RemotePlayerHost @Inject constructor(
         return placed.indices.filter { placed[it].mediaId == mediaId }.minByOrNull { abs(it - index) }
     }
 
-    private fun setVolume(percent: Int) {
+    private fun setVolume(from: RemoteLink, percent: Int) {
         if (percent < 0) return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val index = (percent.coerceIn(0, 100) * max / 100f).roundToInt()
@@ -289,7 +330,7 @@ class RemotePlayerHost @Inject constructor(
         volumeCheckJob = scope.launch {
             delay(VOLUME_CHECK_MS)
             if (index == lastRequestedVolume && audio.getStreamVolume(AudioManager.STREAM_MUSIC) < index) {
-                link?.send(RemoteProtocol.volumeHeld())
+                if (from in links) from.send(RemoteProtocol.volumeHeld())
             }
         }
     }
@@ -300,7 +341,7 @@ class RemotePlayerHost @Inject constructor(
     }
 
     private fun scheduleState() {
-        if (link == null) return
+        if (links.isEmpty()) return
         stateJob?.cancel()
         stateJob = scope.launch {
             delay(STATE_DEBOUNCE_MS)
@@ -308,8 +349,103 @@ class RemotePlayerHost @Inject constructor(
         }
     }
 
-    private fun sendState() {
-        val l = link ?: return
+    // ─── Mod: this phone's own music, for a controller that only looks ─────
+
+    /**
+     * True while the phone plays its own music: not the session's queue. With no session line, whatever plays is the
+     * phone's own (a controller that left behind its queue no longer steers it).
+     */
+    private fun playsOwn(p: Player): Boolean = p.currentMediaItem != null && (session == null || currentPlacedIndex(p) == null)
+
+    private fun scheduleOwnQueue() {
+        if (links.isEmpty()) return
+        ownQueueJob?.cancel()
+        ownQueueJob = scope.launch {
+            delay(OWN_QUEUE_DEBOUNCE_MS)
+            sendOwnQueue()
+        }
+    }
+
+    /**
+     * Sends the window of the own queue around the song that plays, to [to] or to every line; nothing while the session's
+     * queue plays.
+     */
+    private suspend fun sendOwnQueue(to: RemoteLink? = null) {
+        if (links.isEmpty()) return
+        val p = player ?: return
+        if (!playsOwn(p)) return
+        val total = p.mediaItemCount
+        val index = p.currentMediaItemIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+        val offset = (index - OWN_BEFORE).coerceAtLeast(0)
+        val end = (index + OWN_AFTER).coerceAtMost(total)
+        val rev = ownRev
+        val items = tracksFor(p, offset until end)
+        // The queue changed while the songs were looked up: the newer one is on its way.
+        if (rev != ownRev) return
+        val message = RemoteProtocol.ownQueue(rev, index, offset, total, items)
+        if (to != null) { if (to in links) to.send(message) } else links.forEach { it.send(message) }
+    }
+
+    /** The songs at [range] as they travel, with their file path from the database where the phone has the file. */
+    private suspend fun tracksFor(p: Player, range: IntRange): List<RemoteTrack> {
+        val items = range.map { p.getMediaItemAt(it) }
+        val unknown = items.map { it.mediaId }.filter { it !in trackCache }.mapNotNull { it.toLongOrNull() }.distinct()
+        if (unknown.isNotEmpty()) {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { unknown.chunked(500).flatMap { musicDao.getSongsByIdsListSimple(it) } }.getOrDefault(emptyList())
+            }
+            found.forEach { e ->
+                trackCache[e.id.toString()] = RemoteTrack(e.id.toString(), RemoteTrack.pathTail(e.filePath), e.title, e.artistName, e.albumName, e.duration)
+            }
+        }
+        return items.map { item -> trackCache[item.mediaId] ?: trackFromMetadata(item) }
+    }
+
+    private fun trackFromMetadata(item: androidx.media3.common.MediaItem): RemoteTrack {
+        val m = item.mediaMetadata
+        return RemoteTrack(
+            item.mediaId, "", m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
+            m.albumTitle?.toString().orEmpty(), m.durationMs ?: 0L
+        )
+    }
+
+    /**
+     * A change to the own queue from the controller. The song is named by its id and where the controller saw it, and
+     * found where it is now (the nearest copy), so a queue that moved in the meantime changes the right song. Only the
+     * songs after the one that plays move or go; nothing happens while the controller's own queue plays.
+     */
+    private fun ownCommand(message: JSONObject) {
+        val p = player ?: return
+        if (!playsOwn(p)) return
+        val current = p.currentMediaItemIndex
+        fun target(): Int? {
+            val id = message.optString("id").takeIf { it.isNotEmpty() } ?: return null
+            val hint = message.optInt("index", current)
+            return (0 until p.mediaItemCount).filter { p.getMediaItemAt(it).mediaId == id }.minByOrNull { abs(it - hint) }
+        }
+        when (message.optString("do")) {
+            OwnCommand.JUMP -> target()?.let {
+                p.seekTo(it, 0)
+                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                p.play()
+            }
+            OwnCommand.NEXT -> if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+            OwnCommand.PREVIOUS ->
+                if (p.currentPosition > RESTART_AFTER_MS || !p.hasPreviousMediaItem()) p.seekTo(0) else p.seekToPreviousMediaItem()
+            OwnCommand.MOVE -> {
+                val from = target() ?: return
+                val to = message.optInt("to", -1)
+                if (from > current && to > current && to < p.mediaItemCount && from != to) p.moveMediaItem(from, to)
+            }
+            OwnCommand.REMOVE -> target()?.takeIf { it > current }?.let { p.removeMediaItem(it) }
+            OwnCommand.PLAY_NEXT -> target()?.takeIf { it > current + 1 }?.let { p.moveMediaItem(it, current + 1) }
+            OwnCommand.CLEAR -> if (current + 1 < p.mediaItemCount) p.removeMediaItems(current + 1, p.mediaItemCount)
+        }
+    }
+
+    /** The state, to [to] or to every line. */
+    private fun sendState(to: RemoteLink? = null) {
+        if (links.isEmpty()) return
         val p = player
         val remoteId = p?.let { currentPlacedIndex(it) }?.let { placed[it].remoteId }
         val state = RemotePlayerState(
@@ -323,7 +459,12 @@ class RemotePlayerHost @Inject constructor(
             volumePercent = volumePercent(),
             volumeSteps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         )
-        l.send(RemoteProtocol.state(state))
+        // Mod: what the phone plays by itself, so a controller that only looks can show it.
+        val own = p?.takeIf { playsOwn(it) }?.currentMediaItem?.let { item ->
+            RemoteProtocol.ownNow(ownRev, p.currentMediaItemIndex, trackCache[item.mediaId] ?: trackFromMetadata(item))
+        }
+        val message = RemoteProtocol.state(state, own)
+        if (to != null) { if (to in links) to.send(message) } else links.forEach { it.send(message) }
     }
 
     /** A controller to this app's own media session, so the music plays with the usual notification and queue. */
@@ -354,6 +495,16 @@ class RemotePlayerHost @Inject constructor(
         const val VOLUME_CHECK_MS = 250L
         const val MATCHER_MAX_AGE_MS = 10 * 60_000L
         const val MATCHER_REFRESH_MS = 30_000L
-        val COMMANDS = setOf(RemoteProtocol.JUMP, RemoteProtocol.PLAY, RemoteProtocol.PAUSE, RemoteProtocol.SEEK, RemoteProtocol.VOLUME)
+        val COMMANDS = setOf(
+            RemoteProtocol.JUMP, RemoteProtocol.PLAY, RemoteProtocol.PAUSE, RemoteProtocol.SEEK, RemoteProtocol.VOLUME, RemoteProtocol.OWN
+        )
+        const val TRACK_CACHE_SIZE = 600
+        /** Lines open at once; a busy Connect search on two devices stays well under this. */
+        const val MAX_LINKS = 6
+        /** The window of the own queue that travels: a few songs before the one that plays and plenty after it. */
+        const val OWN_BEFORE = 20
+        const val OWN_AFTER = 200
+        const val OWN_QUEUE_DEBOUNCE_MS = 150L
+        const val RESTART_AFTER_MS = 3_000L
     }
 }

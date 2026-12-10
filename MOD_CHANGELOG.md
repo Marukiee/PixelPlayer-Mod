@@ -1,3 +1,6 @@
+- Speler op afstand: een Mac of andere telefoon die meekijkt, ziet wat deze telefoon zelf speelt en de wachtrij, en kan die bedienen: springen, verder, terug, verplaatsen, weghalen, als volgende zetten en legen
+- Speler op afstand: meerdere apparaten kunnen tegelijk meekijken zonder elkaar eraf te gooien; alleen wie het afspelen overneemt is de enige
+
 - Speelt PixelPlayer op een speaker en zet een andere app daar hetzelfde album op, dan laat PixelPlayer de speaker los in plaats van ermee te vechten
 - Overslaan vlak nadat een andere app de wachtrij op de speaker veranderde, komt op het goede nummer uit
 
