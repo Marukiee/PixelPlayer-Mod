@@ -12,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import com.lostf1sh.pixelplayeross.data.jam.JamGuest
+import com.lostf1sh.pixelplayeross.data.jam.JamWire
 import com.lostf1sh.pixelplayeross.data.remote.RemotePlayerController
 import com.lostf1sh.pixelplayeross.data.remote.RemoteSessionState
 import java.util.concurrent.CopyOnWriteArraySet
@@ -28,7 +30,9 @@ class SonosSessionPlayer(
     val wrapped: Player,
     private val sonos: SonosController,
     private val output: SonosOutputRoute,
-    private val remotePlayer: RemotePlayerController
+    private val remotePlayer: RemotePlayerController,
+    /** Mod: the Jam this phone is a guest in, shown and worked like a followed speaker. */
+    private val jam: JamGuest
 ) : ForwardingPlayer(wrapped) {
 
     private val sessionListeners = CopyOnWriteArraySet<Player.Listener>()
@@ -46,24 +50,34 @@ class SonosSessionPlayer(
     // ─── Mod: a followed speaker (Keep playing this) ──────────────────────
 
     private val followed: FollowedSpeaker? get() = sonos.followed.value
+    /** Mod: the Jam this phone is a guest in, while it is in one. */
+    private val jamNow: JamGuest.State? get() = jam.state.value.takeIf { it.inJam }
+    /** Something else plays and the phone only shows and works it: a followed speaker or a Jam as guest. */
+    private val foreign: Boolean get() = followed != null || jamNow != null
     private val main = Handler(Looper.getMainLooper())
     private var toldFollowing = false
 
     /** Something of the phone's own player changed while following: say the speaker's state again right after. */
     private val ownPlayerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            if (followed != null) main.post { if (followed != null) tellFollowState() }
+            if (foreign) main.post { if (foreign) tellFollowState() }
+            // Mod: in a Jam as guest the phone's own music waits, paused.
+            if (jamNow != null && events.contains(Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) main.post { if (jamNow != null) wrapped.pause() }
         }
     }
 
     init {
         sonos.onFollowChanged = { tellFollowState() }
+        jam.onChanged = {
+            if (jamNow != null && wrapped.playWhenReady) wrapped.pause()
+            tellFollowState()
+        }
         wrapped.addListener(ownPlayerListener)
     }
 
     /** Tells the session what the followed speaker plays now, or, when following ended, what the phone plays again. */
     private fun tellFollowState() {
-        val following = followed != null
+        val following = foreign
         if (!following && !toldFollowing) return
         toldFollowing = following
         val metadata = mediaMetadata
@@ -95,80 +109,151 @@ class SonosSessionPlayer(
         .setIsPlayable(true)
         .build()
 
-    override fun getMediaMetadata(): MediaMetadata = followed?.let(::followedMetadata) ?: super.getMediaMetadata()
+    /** Mod: what the host of the Jam plays, with the cover it sent. */
+    private fun jamMetadata(j: JamGuest.State): MediaMetadata = MediaMetadata.Builder()
+        .setTitle(j.song?.title ?: j.host)
+        .setArtist(j.song?.artist?.ifEmpty { null })
+        .setAlbumTitle(j.song?.album?.ifEmpty { null })
+        .setArtworkUri(j.song?.let { jam.covers.value[it.id] })
+        .setIsPlayable(true)
+        .build()
 
-    override fun isPlaying(): Boolean = followed?.let { it.now.state == SpeakerNow.State.Playing } ?: super.isPlaying()
+    private fun jamPosition(j: JamGuest.State) = j.positionAt(SystemClock.elapsedRealtime())
 
-    override fun getPlayWhenReady(): Boolean = followed?.let { it.now.state == SpeakerNow.State.Playing } ?: super.getPlayWhenReady()
+    /**
+     * A button for the Jam's host. When the host does not let guests control playback nothing changes there, but the
+     * app's own controller already shows the press: the session says the real state again right after.
+     */
+    private fun jamDo(what: String, positionMs: Long? = null) {
+        if (!jam.command(what, positionMs)) main.post { tellFollowState() }
+    }
 
-    override fun getPlaybackState(): Int = if (followed != null) Player.STATE_READY else super.getPlaybackState()
+    private fun jamDuration(j: JamGuest.State) = j.song?.durationMs?.takeIf { it > 0 }
+
+    override fun getMediaMetadata(): MediaMetadata =
+        followed?.let(::followedMetadata) ?: jamNow?.let(::jamMetadata) ?: super.getMediaMetadata()
+
+    override fun isPlaying(): Boolean =
+        followed?.let { it.now.state == SpeakerNow.State.Playing } ?: jamNow?.playing ?: super.isPlaying()
+
+    override fun getPlayWhenReady(): Boolean =
+        followed?.let { it.now.state == SpeakerNow.State.Playing } ?: jamNow?.playing ?: super.getPlayWhenReady()
+
+    override fun getPlaybackState(): Int = if (foreign) Player.STATE_READY else super.getPlaybackState()
 
     override fun getPlaybackSuppressionReason(): Int =
-        if (followed != null) Player.PLAYBACK_SUPPRESSION_REASON_NONE else super.getPlaybackSuppressionReason()
+        if (foreign) Player.PLAYBACK_SUPPRESSION_REASON_NONE else super.getPlaybackSuppressionReason()
 
-    override fun isLoading(): Boolean = if (followed != null) false else super.isLoading()
+    override fun isLoading(): Boolean = if (foreign) false else super.isLoading()
 
-    override fun getCurrentPosition(): Long = followed?.positionAt(SystemClock.elapsedRealtime()) ?: super.getCurrentPosition()
+    override fun getCurrentPosition(): Long =
+        followed?.positionAt(SystemClock.elapsedRealtime()) ?: jamNow?.let(::jamPosition) ?: super.getCurrentPosition()
 
-    override fun getContentPosition(): Long = followed?.positionAt(SystemClock.elapsedRealtime()) ?: super.getContentPosition()
+    override fun getContentPosition(): Long =
+        followed?.positionAt(SystemClock.elapsedRealtime()) ?: jamNow?.let(::jamPosition) ?: super.getContentPosition()
 
     override fun getBufferedPosition(): Long = followed?.let { f -> f.now.durationMs.takeIf { it > 0 } ?: f.positionAt(SystemClock.elapsedRealtime()) }
+        ?: jamNow?.let { j -> jamDuration(j) ?: jamPosition(j) }
         ?: super.getBufferedPosition()
 
-    override fun getContentBufferedPosition(): Long = followed?.let { bufferedPosition } ?: super.getContentBufferedPosition()
+    override fun getContentBufferedPosition(): Long = if (foreign) bufferedPosition else super.getContentBufferedPosition()
 
-    override fun getDuration(): Long = followed?.let { f -> f.now.durationMs.takeIf { it > 0 } ?: C.TIME_UNSET } ?: super.getDuration()
+    override fun getDuration(): Long = followed?.let { f -> f.now.durationMs.takeIf { it > 0 } ?: C.TIME_UNSET }
+        ?: jamNow?.let { j -> jamDuration(j) ?: C.TIME_UNSET }
+        ?: super.getDuration()
 
-    override fun getContentDuration(): Long = followed?.let { duration } ?: super.getContentDuration()
+    override fun getContentDuration(): Long = if (foreign) duration else super.getContentDuration()
 
-    override fun play() = if (sonos.isFollowingSpeaker) sonos.followSetPlaying(true) else super.play()
+    override fun play() = when {
+        sonos.isFollowingSpeaker -> sonos.followSetPlaying(true)
+        jamNow != null -> jamDo(JamWire.Do.PLAY)
+        else -> super.play()
+    }
 
-    override fun pause() = if (sonos.isFollowingSpeaker) sonos.followSetPlaying(false) else super.pause()
+    override fun pause() = when {
+        sonos.isFollowingSpeaker -> sonos.followSetPlaying(false)
+        jamNow != null -> jamDo(JamWire.Do.PAUSE)
+        else -> super.pause()
+    }
 
-    override fun setPlayWhenReady(playWhenReady: Boolean) =
-        if (sonos.isFollowingSpeaker) sonos.followSetPlaying(playWhenReady) else super.setPlayWhenReady(playWhenReady)
+    override fun setPlayWhenReady(playWhenReady: Boolean) = when {
+        sonos.isFollowingSpeaker -> sonos.followSetPlaying(playWhenReady)
+        jamNow != null -> jamDo(if (playWhenReady) JamWire.Do.PLAY else JamWire.Do.PAUSE)
+        else -> super.setPlayWhenReady(playWhenReady)
+    }
 
-    override fun seekTo(positionMs: Long) = if (sonos.isFollowingSpeaker) sonos.followSeek(positionMs) else super.seekTo(positionMs)
+    override fun seekTo(positionMs: Long) = when {
+        sonos.isFollowingSpeaker -> sonos.followSeek(positionMs)
+        jamNow != null -> jamDo(JamWire.Do.SEEK, positionMs.coerceAtLeast(0))
+        else -> super.seekTo(positionMs)
+    }
 
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
         if (sonos.isFollowingSpeaker && mediaItemIndex == super.getCurrentMediaItemIndex()) return sonos.followSeek(positionMs)
-        ownMusic()
+        // Mod: in a Jam as guest only the host's song moves; the phone's own queue stays where it waits.
+        if (jamNow != null) { if (mediaItemIndex == super.getCurrentMediaItemIndex()) jamDo(JamWire.Do.SEEK, positionMs.coerceAtLeast(0)); return }
+        ownMusic(null)
         super.seekTo(mediaItemIndex, positionMs)
     }
 
     override fun seekToDefaultPosition(mediaItemIndex: Int) {
-        ownMusic()
+        if (jamNow != null) return
+        ownMusic(null)
         super.seekToDefaultPosition(mediaItemIndex)
     }
 
-    override fun seekToNext() = if (sonos.isFollowingSpeaker) sonos.followSkip(next = true) else super.seekToNext()
+    override fun seekToNext() = when {
+        sonos.isFollowingSpeaker -> sonos.followSkip(next = true)
+        jamNow != null -> jamDo(JamWire.Do.NEXT)
+        else -> super.seekToNext()
+    }
 
-    override fun seekToNextMediaItem() = if (sonos.isFollowingSpeaker) sonos.followSkip(next = true) else super.seekToNextMediaItem()
+    override fun seekToNextMediaItem() = when {
+        sonos.isFollowingSpeaker -> sonos.followSkip(next = true)
+        jamNow != null -> jamDo(JamWire.Do.NEXT)
+        else -> super.seekToNextMediaItem()
+    }
 
-    override fun seekToPrevious() = if (sonos.isFollowingSpeaker) sonos.followSkip(next = false) else super.seekToPrevious()
+    override fun seekToPrevious() = when {
+        sonos.isFollowingSpeaker -> sonos.followSkip(next = false)
+        jamNow != null -> jamDo(JamWire.Do.PREV)
+        else -> super.seekToPrevious()
+    }
 
-    override fun seekToPreviousMediaItem() =
-        if (sonos.isFollowingSpeaker) sonos.followSkip(next = false) else super.seekToPreviousMediaItem()
+    override fun seekToPreviousMediaItem() = when {
+        sonos.isFollowingSpeaker -> sonos.followSkip(next = false)
+        jamNow != null -> jamDo(JamWire.Do.PREV)
+        else -> super.seekToPreviousMediaItem()
+    }
 
-    override fun setMediaItem(mediaItem: MediaItem) { ownMusic(); super.setMediaItem(mediaItem) }
+    override fun setMediaItem(mediaItem: MediaItem) { if (ownMusic(mediaItem)) super.setMediaItem(mediaItem) }
 
-    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) { ownMusic(); super.setMediaItem(mediaItem, resetPosition) }
+    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) { if (ownMusic(mediaItem)) super.setMediaItem(mediaItem, resetPosition) }
 
-    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) { ownMusic(); super.setMediaItem(mediaItem, startPositionMs) }
+    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) { if (ownMusic(mediaItem)) super.setMediaItem(mediaItem, startPositionMs) }
 
-    override fun setMediaItems(mediaItems: MutableList<MediaItem>) { ownMusic(); super.setMediaItems(mediaItems) }
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>) { if (ownMusic(mediaItems.firstOrNull())) super.setMediaItems(mediaItems) }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
-        ownMusic(); super.setMediaItems(mediaItems, resetPosition)
+        if (ownMusic(mediaItems.firstOrNull())) super.setMediaItems(mediaItems, resetPosition)
     }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
-        ownMusic(); super.setMediaItems(mediaItems, startIndex, startPositionMs)
+        if (ownMusic(mediaItems.getOrNull(startIndex))) super.setMediaItems(mediaItems, startIndex, startPositionMs)
     }
 
-    /** A song of the user's own while following: it plays on that speaker, so the phone stops following first. */
-    private fun ownMusic() {
+    /**
+     * A song of the user's own while following: it plays on that speaker, so the phone stops following first. Mod: in a
+     * Jam as guest it goes to the Jam instead (the host looks it up), and the phone's own queue is left as it was; false
+     * then, so nothing is set here.
+     */
+    private fun ownMusic(picked: MediaItem?): Boolean {
+        if (jamNow != null) {
+            picked?.mediaId?.let { id -> jam.onOwnPick?.invoke(id) }
+            return false
+        }
         if (sonos.isFollowingSpeaker) sonos.playOwnMusicOnFollowed()
+        return true
     }
 
     private var announcedRemote = false

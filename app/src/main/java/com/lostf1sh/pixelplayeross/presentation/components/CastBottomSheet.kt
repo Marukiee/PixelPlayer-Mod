@@ -286,6 +286,15 @@ fun CastBottomSheet(
     }
     // Coordinator of the group whose Group sheet is open, or null.
     var sonosGroupSheetFor by remember { mutableStateOf<String?>(null) }
+    // Mod: the Jam with SpotCopy: Jams nearby at the top of Devices, Start a Jam on Controls, and its own sheet. Apps on
+    // this Wi-Fi are looked for while the panel is open.
+    val jamViewModel: com.lostf1sh.pixelplayeross.presentation.viewmodel.JamViewModel = hiltViewModel()
+    val jamState by jamViewModel.state.collectAsStateWithLifecycle()
+    var jamSheetOpen by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        jamViewModel.look(true)
+        onDispose { jamViewModel.look(false) }
+    }
     val sheetScope = rememberCoroutineScope()
 
     LaunchedEffect(sonosEnabled, missingPermissions.isEmpty()) {
@@ -651,6 +660,17 @@ fun CastBottomSheet(
                                 )
                             }
                         },
+                        jamTop = { JamNearbySection(jamState, jamViewModel::join, jamViewModel::cancelJoin) },
+                        jamControls = {
+                            JamStartRow(
+                                state = jamState,
+                                onStart = {
+                                    jamViewModel.start()
+                                    if (jamViewModel.state.value.startBlocked == null) jamSheetOpen = true
+                                },
+                                onOpen = { jamSheetOpen = true }
+                            )
+                        },
                         onDisconnect = onDismiss,
                         onVolumeChange = { value -> playerViewModel.setTrackVolume(value) },
                         onTurnOnWifi = {
@@ -668,7 +688,10 @@ fun CastBottomSheet(
                             if (sonosEnabled) sonosViewModel.refresh()
                             remoteViewModel.refresh()
                         },
-                        startWithControls = currentSonos != null || currentRemote != null
+                        // In a Jam the sheet opens on Controls, where the Jam row is.
+                        startWithControls = currentSonos != null || currentRemote != null || jamState.inJam,
+                        // A guest's phone plays nothing itself: the host does, so only the Jam's row shows.
+                        hideHero = jamState.hostName != null
                     )
                 }
                 }
@@ -723,6 +746,9 @@ fun CastBottomSheet(
                     sonosViewModel.setGroupMembers(groupTarget.id, members)
                 }
             )
+        }
+        if (jamSheetOpen && jamState.inJam) {
+            JamSheet(state = jamState, jam = jamViewModel, onDismiss = { jamSheetOpen = false })
         }
     }
 }
@@ -998,7 +1024,10 @@ private fun CastSheetContent(
     sonosHero: (@Composable () -> Unit)? = null,
     extraDeviceCount: Int = 0,
     leadingDevices: @Composable () -> Unit = {},
-    extraDevices: @Composable () -> Unit = {}
+    extraDevices: @Composable () -> Unit = {},
+    jamTop: @Composable () -> Unit = {},
+    jamControls: @Composable () -> Unit = {},
+    hideHero: Boolean = false
 ) {
     val allConnectivityOff = !state.wifiEnabled && !state.isBluetoothEnabled
     val configuration = LocalConfiguration.current
@@ -1110,6 +1139,8 @@ private fun CastSheetContent(
                             onVolumeChange = onVolumeChange,
                             bottomSpacing = 20.dp,
                             heroOverride = sonosHero,
+                            jam = jamControls,
+                            hideHero = hideHero,
                         )
                         1 -> CastDevicesTabContent(
                             state = state,
@@ -1123,6 +1154,7 @@ private fun CastSheetContent(
                             extraDeviceCount = extraDeviceCount,
                             leadingDevices = leadingDevices,
                             extraDevices = extraDevices,
+                            jamTop = jamTop,
                         )
                     }
                 }
@@ -1206,14 +1238,16 @@ private fun CastControlsTabContent(
     onVolumeChange: (Float) -> Unit,
     bottomSpacing: Dp,
     heroOverride: (@Composable () -> Unit)? = null,
+    jam: @Composable () -> Unit = {},
+    hideHero: Boolean = false,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
     ) {
-        // Material fade through between the phone card and the Sonos card.
-        AnimatedContent(
+        // Material fade through between the phone card and the Sonos card. Mod: a Jam's guest has no card of its own.
+        if (!hideHero) AnimatedContent(
             targetState = heroOverride,
             contentKey = { it != null },
             transitionSpec = {
@@ -1232,6 +1266,10 @@ private fun CastControlsTabContent(
                 )
             }
         }
+
+        // Mod: Start a Jam sits with what plays, not among the devices (Mark).
+        if (!hideHero) Spacer(modifier = Modifier.height(DeviceRowSpacing))
+        jam()
 
         Spacer(modifier = Modifier.height(bottomSpacing))
     }
@@ -1289,6 +1327,7 @@ private fun CastDevicesTabContent(
     extraDeviceCount: Int = 0,
     leadingDevices: @Composable () -> Unit = {},
     extraDevices: @Composable () -> Unit = {},
+    jamTop: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -1314,6 +1353,8 @@ private fun CastDevicesTabContent(
                 modifier = Modifier.padding(bottom = DeviceRowSpacing)
             )
         }
+        // Mod: a Jam on this Wi-Fi comes first, so a friend who just walked in sees it right away.
+        jamTop()
         if (ownDevicesFirst) {
             leadingDevices()
             extraDevices()

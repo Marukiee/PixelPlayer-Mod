@@ -14,6 +14,7 @@ import com.lostf1sh.pixelplayeross.data.database.MusicDao
 import com.lostf1sh.pixelplayeross.data.database.SongEntity
 import com.lostf1sh.pixelplayeross.data.database.SourceType
 import com.lostf1sh.pixelplayeross.data.database.toSong
+import com.lostf1sh.pixelplayeross.data.jam.jamBy
 import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.service.MusicService
@@ -398,10 +399,11 @@ class RemotePlayerHost @Inject constructor(
         val offset = (index - OWN_BEFORE).coerceAtLeast(0)
         val end = (index + OWN_AFTER).coerceAtMost(total)
         val rev = ownRev
+        val by = (offset until end).map { p.getMediaItemAt(it).jamBy() }
         val items = tracksFor(p, offset until end)
         // The queue changed while the songs were looked up: the newer one is on its way.
         if (rev != ownRev) return
-        val message = RemoteProtocol.ownQueue(rev, index, offset, total, items)
+        val message = RemoteProtocol.ownQueue(rev, index, offset, total, items, by)
         if (to != null) { if (to in links) to.send(message) } else links.forEach { it.send(message) }
     }
 

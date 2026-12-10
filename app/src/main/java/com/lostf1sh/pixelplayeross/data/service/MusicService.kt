@@ -216,6 +216,10 @@ class MusicService : MediaSessionService() {
     lateinit var sonosOutputRoute: SonosOutputRoute
     @Inject
     lateinit var remotePlayerController: com.lostf1sh.pixelplayeross.data.remote.RemotePlayerController
+
+    /** Mod: the Jam this phone is a guest in, which the session player shows and works while it lasts. */
+    @Inject
+    lateinit var jamGuest: com.lostf1sh.pixelplayeross.data.jam.JamGuest
     @Inject
     lateinit var dripIslandSignal: DripIslandSignal
     @Inject
@@ -367,7 +371,7 @@ class MusicService : MediaSessionService() {
             behaviorProvider = { previousButtonBehavior }
         )
         // Mod: outermost, so volume keys and the system output menu reach the Sonos while it plays there.
-        return SonosSessionPlayer(previousButtonPlayer, sonosController, sonosOutputRoute, remotePlayerController)
+        return SonosSessionPlayer(previousButtonPlayer, sonosController, sonosOutputRoute, remotePlayerController, jamGuest)
     }
 
     private fun Player.unwrapSessionPlayer(): Player =

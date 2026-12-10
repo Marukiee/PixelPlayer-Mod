@@ -82,14 +82,24 @@ object RemoteProtocol {
         JSONObject().put("t", HELLO).put("v", VERSION).put("name", name).put("role", role)
             .apply { if (caps.isNotEmpty()) put("caps", JSONArray(caps)) }
 
-    /** The window of the own queue: [items] are the songs from [offset] on, of [total]; [index] plays. */
-    fun ownQueue(rev: Long, index: Int, offset: Int, total: Int, items: List<RemoteTrack>): JSONObject = JSONObject()
+    /**
+     * The window of the own queue: [items] are the songs from [offset] on, of [total]; [index] plays. [by] says who added
+     * each song to a Jam this phone hosts (agreement 8), so a Mac that looks shows their letter; nothing for the others.
+     */
+    fun ownQueue(
+        rev: Long, index: Int, offset: Int, total: Int, items: List<RemoteTrack>,
+        by: List<com.lostf1sh.pixelplayeross.data.jam.JamBy?> = emptyList()
+    ): JSONObject = JSONObject()
         .put("t", OWN_QUEUE)
         .put("rev", rev)
         .put("index", index)
         .put("offset", offset)
         .put("total", total)
-        .put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+        .put("items", JSONArray().apply {
+            items.forEachIndexed { i, track ->
+                put(track.toJson().apply { by.getOrNull(i)?.let { put("by", com.lostf1sh.pixelplayeross.data.jam.JamWire.by(it)) } })
+            }
+        })
 
     fun ownGet(): JSONObject = JSONObject().put("t", OWN_GET)
 

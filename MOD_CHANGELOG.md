@@ -1,3 +1,9 @@
+- Jam: samen luisteren met vrienden op dezelfde wifi, met PixelPlayer en SpotCopy op Android en de Mac. Start een Jam in Connect bij Controls, of doe mee met een Jam in de buurt
+- Jam als host: vrienden zetten nummers in je wachtrij en een letter laat zien wie wat toevoegde; jij laat mensen binnen, haalt ze eruit en bepaalt of gasten mogen bedienen
+- Jam als gast: de speler en de wachtrij tonen wat de host speelt, zoeken laat ook de muziek van de host zien, en een nummer dat je kiest gaat de Jam in
+- Je naam in een Jam kies je zelf met het potlood in het Jam-blad
+- Group with en het Jam-blad volgen het teruggebaar en glijden daarna rustig weg
+
 - Speler op afstand: een gekoppelde Mac krijgt over Bluetooth het Navidrome-adres en de gebruikersnaam, nooit het wachtwoord, zodat je het adres maar een keer invult
 
 - Connect: het keuzemenu bij een spelende speaker heeft geen kop meer met kamer en nummer; dat staat al in de rij

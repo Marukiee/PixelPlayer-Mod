@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mod: the Jam with SpotCopy, friends on the same Wi-Fi add songs to the queue of whoever plays. -->
+    <string name="jam_start">Start a Jam</string>
+    <string name="jam_start_hint">Friends on this Wi-Fi add songs</string>
+    <string name="jam_yours">Your Jam</string>
+    <string name="jam_title">%1$s\'s Jam</string>
+    <plurals name="jam_people">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <string name="jam_in_guest">You\'re in</string>
+    <string name="jam_nearby_title">Jams nearby</string>
+    <string name="jam_nearby_hint">On this Wi-Fi</string>
+    <string name="jam_join">Join</string>
+    <string name="jam_waiting">Waiting for %1$s to let you in</string>
+    <string name="jam_host_hint">Everyone adds to your queue. You decide the rest.</string>
+    <string name="jam_guest_hint">Add songs to the queue. %1$s decides the rest.</string>
+    <string name="jam_in_this">In this Jam</string>
+    <string name="jam_you_host">You · host</string>
+    <string name="jam_host">Host</string>
+    <string name="jam_you">You</string>
+    <string name="jam_nobody">Nobody yet. Invite someone, or they find your Jam in Connect.</string>
+    <string name="jam_invite_title">Invite people nearby</string>
+    <string name="jam_invite_none">Nobody with SpotCopy or PixelPlayer open on this Wi-Fi.</string>
+    <string name="jam_invite">Invite</string>
+    <string name="jam_invited">Invited</string>
+    <string name="jam_control">Guests can control playback</string>
+    <string name="jam_control_hint">Play, pause, skip and take out any song</string>
+    <string name="jam_end">End Jam</string>
+    <string name="jam_leave">Leave Jam</string>
+    <string name="jam_remove_cd">Remove %1$s from the Jam</string>
+    <string name="jam_ask_join">%1$s wants to join your Jam</string>
+    <string name="jam_ask_invite">%1$s invites you to a Jam</string>
+    <string name="jam_let_in">Let in</string>
+    <string name="jam_no">No</string>
+    <string name="jam_not_now">Not now</string>
+    <string name="jam_added_by_cd">Added by %1$s</string>
+    <string name="jam_blocked_takeover">%1$s plays its own queue here now</string>
+    <string name="jam_blocked_follow">Not while you follow %1$s</string>
+    <string name="jam_out_declined">%1$s didn\'t let you in</string>
+    <string name="jam_out_removed">You\'re no longer in %1$s</string>
+    <string name="jam_out_ended">%1$s has ended</string>
+    <string name="jam_out_full">%1$s is full</string>
+    <string name="jam_out_version">%1$s has another version of the app</string>
+    <string name="jam_out_nojam">%1$s has no Jam now</string>
+    <string name="jam_out_lost">Lost %1$s</string>
+    <string name="jam_cant_reach">Can\'t reach %1$s</string>
+    <string name="jam_nope_missing">%1$s doesn\'t have %2$s</string>
+    <string name="jam_nope_this_song">this song</string>
+    <string name="jam_nope_control">%1$s decides what plays</string>
+    <string name="jam_nope_others">%1$s decides about songs others added</string>
+    <string name="jam_nope_slow">Slow down a little</string>
+    <string name="jam_added">Added to %1$s</string>
+    <string name="jam_the_host">The host</string>
+    <string name="jam_wants_title">Wants to join</string>
+    <string name="jam_row_asking">%1$s wants to join</string>
+    <string name="jam_search_title">In %1$s\'s music</string>
+    <string name="jam_search_none">%1$s has nothing for this</string>
+    <string name="jam_search_failed">%1$s doesn\'t answer right now</string>
+    <string name="jam_search_placeholder">Add to %1$s</string>
+    <string name="jam_name_title">Your name in Jams</string>
+    <string name="jam_name_hint">Others see this. Leave it empty for this phone\'s name.</string>
+    <string name="jam_name_edit_cd">Change your name in Jams</string>
+    <string name="jam_save">Save</string>
+    <string name="jam_cancel">Cancel</string>
+</resources>

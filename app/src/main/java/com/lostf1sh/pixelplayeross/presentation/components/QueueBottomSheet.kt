@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
+import com.lostf1sh.pixelplayeross.data.jam.isJamSong
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.isSpeakerSong
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -319,6 +320,8 @@ fun QueueBottomSheet(
     val userQueueSongIds by remember(viewModel) {
         viewModel.playerUiState.map { it.userQueueSongIds }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = kotlinx.collections.immutable.persistentSetOf())
+    // Mod: who added each song to the Jam, by its place in the queue (the same song can come from two people).
+    val jamAddedBy by viewModel.queueJamAddedBy.collectAsStateWithLifecycle()
     // Kept as State and read only where it is shown, so a speed change does not recompose
     // the whole sheet.
     val playbackSpeed = settingsViewModel.playbackSpeed.collectAsStateWithLifecycle()
@@ -831,10 +834,12 @@ fun QueueBottomSheet(
                                 val itemStableKey = activeKeyAt(index)
                                 val song = activeSongSource[queueIndex]
                                 val canReorder = index > currentSongDisplayIndex
+                                // Mod: a Jam's queue (as guest) keeps the host's order; songs can't be dragged.
+                                val canMove = canReorder && !song.isJamSong
                                 ReorderableItem(
                                     state = reorderableState,
                                     key = itemStableKey,
-                                    enabled = canReorder,
+                                    enabled = canMove,
                                     animateItemModifier = when {
                                         isReordering || reorderHandleInUse || reorderPreviewOrder != null -> Modifier.animateItem(
                                             placementSpec = spring(
@@ -873,7 +878,7 @@ fun QueueBottomSheet(
                                         isDragging = isDragging,
                                         onRemoveClick = { onRemoveSong(song.id) },
                                         isReorderModeEnabled = false,
-                                        isDragHandleVisible = canReorder,
+                                        isDragHandleVisible = canMove,
                                         isRemoveButtonVisible = false,
                                         enableSwipeToDismiss = canReorder,
                                         swipeStateIdentity = itemStableKey,
@@ -882,6 +887,7 @@ fun QueueBottomSheet(
                                         swipeRightAction = queueSwipeRight,
                                         onAddToQueueSong = { viewModel.queueSongFromQueueSwipe(song) },
                                         isUserQueued = canReorder && song.id in userQueueSongIds,
+                                        addedBy = jamAddedBy.getOrNull(queueIndex),
                                         onSwipedCardBounds = { swipedCardBounds = it },
                                         isFromPlaylist = true,
                                         onMoreOptionsClick = { if (!song.isSpeakerSong) onSongInfoClick(song) },
@@ -1980,6 +1986,8 @@ fun QueuePlaylistSongItem(
     swipeRightAction: QueueSwipeAction = QueueSwipeAction.NONE,
     onAddToQueueSong: () -> Unit = {},
     isUserQueued: Boolean = false,
+    // Mod: the guest who added this song to the Jam, shown by their letter.
+    addedBy: String? = null,
     // Mod: where the swiped card is on screen (null when it rests), so the scrollbar can leave that spot open.
     onSwipedCardBounds: (androidx.compose.ui.geometry.Rect?) -> Unit = {}
 ) {
@@ -2221,7 +2229,9 @@ fun QueuePlaylistSongItem(
                     }
 
                     // Mod: a song you queued yourself, which plays before the rest of the list (as in the old mod).
-                    if (isUserQueued && !isCurrentSong) {
+                    if (addedBy != null && !isCurrentSong) {
+                        JamAddedByMark(addedBy, Modifier.padding(start = 8.dp))
+                    } else if (isUserQueued && !isCurrentSong) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_queue_music_24),
                             contentDescription = stringResource(R.string.song_info_action_add_to_queue),

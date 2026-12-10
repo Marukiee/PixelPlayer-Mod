@@ -370,6 +370,9 @@ fun SearchScreen(
         playerViewModel.performSearch(searchQuery)
     }
     val searchResults = searchUiState.searchResults
+    // Mod: the host's name while this phone is a guest in a Jam.
+    val jamViewModel: com.lostf1sh.pixelplayeross.presentation.viewmodel.JamViewModel = hiltViewModel()
+    val jamHost = jamViewModel.state.collectAsStateWithLifecycle().value.hostName
     val handleSongMoreOptionsClick: (Song) -> Unit = { song ->
         playerViewModel.selectSongForInfo(song)
         showSongInfoBottomSheet = true
@@ -458,7 +461,9 @@ fun SearchScreen(
                                 onExpandedChange = {},
                                 placeholder = {
                                     Text(
-                                        stringResource(R.string.search_placeholder),
+                                        // Mod: in someone's Jam, what you find goes into it.
+                                        jamHost?.let { stringResource(R.string.jam_search_placeholder, stringResource(R.string.jam_title, it)) }
+                                            ?: stringResource(R.string.search_placeholder),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -726,7 +731,17 @@ fun SearchScreen(
                                 animationSpec = tween(durationMillis = 190),
                                 label = "search_results_fade"
                             ) { isEmpty ->
-                                if (isEmpty) {
+                                if (isEmpty && jamHost != null) {
+                                    // Mod: in someone's Jam, nothing of your own is no news: their music shows on its own.
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(top = 8.dp, bottom = MiniPlayerHeight + 120.dp)
+                                    ) {
+                                        com.lostf1sh.pixelplayeross.presentation.components.JamSearchSection(query = searchQuery)
+                                    }
+                                } else if (isEmpty) {
                                     val spotifySearch by spotifyViewModel.search.collectAsStateWithLifecycle()
                                     val spotifyFound = (spotifySearch as? com.lostf1sh.pixelplayeross.presentation.viewmodel.SpotifyViewModel.Search.Found)
                                         ?.takeIf { it.query == searchQuery.trim() && !it.podcastsOnly }
@@ -1538,6 +1553,8 @@ fun SearchResultsList(
     // selectable, so each list index maps to its song, if any.
     val dragSelectRows = remember(groupedResults) {
         buildList<Song?> {
+            // Mod: the host's music in a Jam comes first (one row, empty outside a Jam).
+            add(null)
             sectionOrder.forEach { filterType ->
                 val itemsForSection = groupedResults[filterType].orEmpty()
                 if (itemsForSection.isNotEmpty()) {
@@ -1581,6 +1598,10 @@ fun SearchResultsList(
             bottom = if (imePadding <= 8.dp) (MiniPlayerHeight + systemBarPaddingBottom) else imePadding
         )
     ) {
+        // Mod: in someone's Jam, their music first; a song from it goes into the Jam.
+        item(key = "jam_search") {
+            com.lostf1sh.pixelplayeross.presentation.components.JamSearchSection(query = searchQuery, modifier = Modifier.padding(bottom = 8.dp))
+        }
         sectionOrder.forEach { filterType ->
             val itemsForSection = groupedResults[filterType] ?: emptyList()
 

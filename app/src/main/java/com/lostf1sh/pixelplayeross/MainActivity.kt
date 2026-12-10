@@ -216,6 +216,8 @@ class MainActivity : ComponentActivity() {
     // Mod: made at start, so the chords folder is read before the lyrics ask for it.
     @Inject
     lateinit var chordRepository: com.lostf1sh.pixelplayeross.data.chords.ChordRepository
+    @Inject
+    lateinit var jamController: com.lostf1sh.pixelplayeross.data.jam.JamController
     private var sonosVolumeKeys = true
 
     // Mod: while playing on Sonos the phone itself is muted, so the volume keys go to the speakers.
@@ -504,6 +506,30 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        // Mod, debug only, for testing the Jam on the emulator, where NSD does not cross the NAT:
+        //   --es jamdemo host|ask|invite|guest|nearby   made-up people, to look at the screens
+        //   --es jamport 7790                           listen on this port (adb forward it to the Mac)
+        //   --es jamhost 10.0.2.2:7766 [--es jamwho Lotte]   a Jam in Connect (tools fake_jam.py host)
+        //   --es jamdevice 10.0.2.2:7767                a device to invite (fake_jam.py device)
+        if (com.lostf1sh.pixelplayeross.BuildConfig.DEBUG) {
+            intent.getStringExtra("jamdemo")?.let { kind ->
+                jamController.demo(kind)
+                intent.removeExtra("jamdemo")
+            }
+            intent.getStringExtra("jamport")?.toIntOrNull()?.let { port ->
+                jamController.debugListenOn(port)
+                intent.removeExtra("jamport")
+            }
+            val who = intent.getStringExtra("jamwho") ?: "Mark"
+            intent.getStringExtra("jamhost")?.let { address ->
+                jamController.debugAddNearby(address, who, jam = true)
+                intent.removeExtra("jamhost")
+            }
+            intent.getStringExtra("jamdevice")?.let { address ->
+                jamController.debugAddNearby(address, intent.getStringExtra("jamwho") ?: "Sam", jam = false)
+                intent.removeExtra("jamdevice")
+            }
+        }
 
         when {
             intent.action == MainActivityIntentContract.ACTION_SHUFFLE_ALL -> {
@@ -726,6 +752,9 @@ class MainActivity : ComponentActivity() {
                 // Mod: once per account, whether the mixes are saved on Navidrome.
                 com.lostf1sh.pixelplayeross.presentation.components.NavidromeMixQuestion()
             }
+            // Mod: someone who wants into your Jam, or an invite to another one.
+            com.lostf1sh.pixelplayeross.presentation.components.JamAskCard(Modifier.align(Alignment.TopCenter))
+            com.lostf1sh.pixelplayeross.presentation.components.JamNameQuestion()
         }
     }
 

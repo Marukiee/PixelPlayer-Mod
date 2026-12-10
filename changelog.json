@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.8.0-mod.58",
+    "en": {
+      "new": [
+        "Jam with friends on your Wi-Fi",
+        "Guests search the host's music",
+        "See who added each song"
+      ],
+      "fixed": [
+        "Group sheet follows the back gesture"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Jam met vrienden op je wifi",
+        "Gasten zoeken in muziek van host",
+        "Zie wie elk nummer toevoegde"
+      ],
+      "fixed": [
+        "Groepsblad volgt het teruggebaar"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.57",
     "en": {
       "new": [

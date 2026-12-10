@@ -65,6 +65,12 @@ import com.lostf1sh.pixelplayeross.data.preferences.ThemePreference
 import com.lostf1sh.pixelplayeross.data.preferences.restartsAtPosition
 import com.lostf1sh.pixelplayeross.data.preferences.SwipeToQueueAction
 import com.lostf1sh.pixelplayeross.data.preferences.QueueSwipeAction
+import com.lostf1sh.pixelplayeross.data.jam.asJamMatch
+import com.lostf1sh.pixelplayeross.data.jam.currentSong
+import com.lostf1sh.pixelplayeross.data.jam.isJamSong
+import com.lostf1sh.pixelplayeross.data.jam.jamBy
+import com.lostf1sh.pixelplayeross.data.jam.queueSongs
+import com.lostf1sh.pixelplayeross.data.jam.shownIndex
 import com.lostf1sh.pixelplayeross.utils.KEY_USER_QUEUE_ITEM
 import com.lostf1sh.pixelplayeross.utils.isUserQueueItem
 import com.lostf1sh.pixelplayeross.data.repository.LyricsSearchResult
@@ -311,7 +317,10 @@ class PlayerViewModel @Inject constructor(
     private val mediaControllerFactory: com.lostf1sh.pixelplayeross.data.media.MediaControllerFactory,
     private val dispatchers: DispatcherProvider,
     private val songRadio: com.lostf1sh.pixelplayeross.data.recommend.SongRadio,
-    private val sonosController: com.lostf1sh.pixelplayeross.data.sonos.SonosController
+    private val sonosController: com.lostf1sh.pixelplayeross.data.sonos.SonosController,
+    /** Mod: the Jam this phone is a guest in, which the player shows like a followed speaker. */
+    private val jamGuest: com.lostf1sh.pixelplayeross.data.jam.JamGuest,
+    private val jamController: com.lostf1sh.pixelplayeross.data.jam.JamController
 ) : ViewModel() {
 
     private val _playerUiState = MutableStateFlow(PlayerUiState())
@@ -329,13 +338,30 @@ class PlayerViewModel @Inject constructor(
     private val followedWithQueue = CombinedState(sonosController.followed, sonosController.followedQueue) { followed, queue ->
         followed to queue
     }
-    val queueFlow: StateFlow<ImmutableList<Song>> = CombinedState(realQueueFlow, followedWithQueue) { queue, (followed, speakerQueue) ->
+    private val followQueueFlow: StateFlow<ImmutableList<Song>> = CombinedState(realQueueFlow, followedWithQueue) { queue, (followed, speakerQueue) ->
         if (followed == null) queue else followed.queueSongs(speakerQueue, context).toImmutableList()
     }
 
+    /** Mod: the Jam this phone is a guest in, with the covers its host sent; null while it is in none. */
+    private val jamView = CombinedState(jamGuest.state, jamGuest.covers) { state, covers ->
+        state.takeIf { it.inJam }?.let { it to covers }
+    }
+
+    /** Mod: what the queue shows: the phone's own, a followed speaker's, or the host's while a guest in a Jam. */
+    val queueFlow: StateFlow<ImmutableList<Song>> = CombinedState(followQueueFlow, jamView) { queue, jam ->
+        if (jam == null) queue else jam.first.queueSongs(jam.second).toImmutableList()
+    }
+
+    /** Mod: who added each song of [queueFlow] to the Jam you host, by its place; nothing while a speaker is followed. */
+    val queueJamAddedBy: StateFlow<List<String?>> = CombinedState(
+        CombinedState(_playerUiState, followedWithQueue) { ui, (followed, _) -> if (followed == null) ui.jamAddedBy else emptyList() },
+        jamGuest.state
+    ) { own, jam -> if (jam.inJam) jam.by.map { it?.who } else own }
+
     /** Mod: the room a followed speaker is in, the name over its queue; null when no speaker is followed. */
-    val followedRoom: StateFlow<String?> = sonosController.followed
-        .map { it?.group?.displayName }
+    val followedRoom: StateFlow<String?> = combine(sonosController.followed, jamGuest.state) { followed, jam ->
+        followed?.group?.displayName ?: jam.host?.let { context.getString(R.string.jam_title, it) }
+    }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -368,7 +394,23 @@ class PlayerViewModel @Inject constructor(
             )
         }
     }
-    val stablePlayerState: StateFlow<StablePlayerState> = CombinedState(followedPlayerState, followedLyrics) { state, lyrics ->
+    /** Mod: in a Jam as guest the player shows the host's song and state; the phone's own waits underneath, paused. */
+    private val jamPlayerState: StateFlow<StablePlayerState> = CombinedState(followedPlayerState, jamView) { state, jam ->
+        if (jam == null) state else {
+            val (j, covers) = jam
+            state.copy(
+                currentSong = j.currentSong(covers),
+                currentMediaItemIndex = j.shownIndex(),
+                isPlaying = j.playing,
+                playWhenReady = j.playing,
+                totalDuration = j.song?.durationMs ?: 0L,
+                isBuffering = false,
+                lyrics = null,
+                isLoadingLyrics = false,
+            )
+        }
+    }
+    val stablePlayerState: StateFlow<StablePlayerState> = CombinedState(jamPlayerState, followedLyrics) { state, lyrics ->
         if (lyrics == null || state.currentSong?.isSpeakerSong != true) state else state.copy(lyrics = lyrics)
     }
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
@@ -1022,6 +1064,12 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             sonosController.followed.collect { followed ->
                 if (followed != null) playbackStateHolder.setCurrentPosition(followed.positionAt(android.os.SystemClock.elapsedRealtime()))
+            }
+        }
+        // Mod: the same for the host's position in a Jam as guest.
+        viewModelScope.launch {
+            jamGuest.state.collect { jam ->
+                if (jam.inJam) playbackStateHolder.setCurrentPosition(jam.positionAt(android.os.SystemClock.elapsedRealtime()))
             }
         }
         dailyMixStateHolder.initialize(viewModelScope)
@@ -2136,6 +2184,12 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         indexInQueue: Int? = null
     ) {
+        // Mod: a song of the Jam's queue as guest: only the host picks what plays.
+        if (song.isJamSong) {
+            if (song.id != stablePlayerState.value.currentSong?.id) sendToast(context.getString(R.string.jam_nope_control, jamGuest.state.value.host.orEmpty()))
+            return
+        }
+        if (playsIntoJam(song)) return
         // Mod: a song of a followed speaker's queue (a tap in the queue, a swipe of the cover): the speaker plays it.
         if (song.isSpeakerSong) {
             val index = indexInQueue ?: queueFlow.value.indexOfFirst { it.id == song.id }
@@ -2303,6 +2357,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeSongFromQueue(songId: String) {
+        // Mod: in a Jam as guest, your own additions come out of the host's queue (any song when it lets you).
+        if (jamGuest.state.value.inJam) {
+            val index = queueFlow.value.indexOfFirst { it.id == songId }
+            if (!jamGuest.remove(index) && index > jamGuest.state.value.index) {
+                sendToast(context.getString(R.string.jam_nope_others, jamGuest.state.value.host.orEmpty()))
+            }
+            return
+        }
         // Mod: following a speaker, the song comes out of the speaker's own queue.
         if (sonosController.isFollowingSpeaker) {
             sonosController.followRemove(queueFlow.value.indexOfFirst { it.id == songId })
@@ -2332,6 +2394,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
+        // Mod: the host's queue keeps its order; the Jam has no way to move a song.
+        if (jamGuest.state.value.inJam) return
         if (sonosController.isFollowingSpeaker) {
             sonosController.followMove(fromIndex, toIndex)
             return
@@ -2548,7 +2612,7 @@ class PlayerViewModel @Inject constructor(
                 )
                 if (lastQueueSignature != emptySignature) {
                     lastQueueSignature = emptySignature
-                    _playerUiState.update { it.copy(currentPlaybackQueue = persistentListOf(), userQueueSongIds = persistentSetOf()) }
+                    _playerUiState.update { it.copy(currentPlaybackQueue = persistentListOf(), userQueueSongIds = persistentSetOf(), jamAddedBy = persistentListOf()) }
                 }
                 return@launch
             }
@@ -2562,7 +2626,8 @@ class PlayerViewModel @Inject constructor(
                 val mediaId = mediaItem.mediaId
                 if (i == 0) firstMediaId = mediaId
                 if (i == count - 1) lastMediaId = mediaId
-                orderHash = (orderHash * 31) + mediaId.hashCode() + if (mediaItem.isUserQueueItem()) 7 else 0
+                orderHash = (orderHash * 31) + mediaId.hashCode() + (if (mediaItem.isUserQueueItem()) 7 else 0) +
+                    (mediaItem.jamBy()?.gid?.hashCode() ?: 0)
                 if (i % 500 == 0) yield()
             }
 
@@ -2577,11 +2642,15 @@ class PlayerViewModel @Inject constructor(
 
             val allSongsById = libraryStateHolder.allSongsById.value
             
-            val queue = withContext(dispatchers.default) {
+            // Mod: who added each song to the Jam you host, kept beside the song so a song that can't be found
+            // takes its mark with it.
+            val resolved = withContext(dispatchers.default) {
                 mediaItems.mapNotNull { mediaItem ->
-                    resolveSongFromMediaItem(mediaItem, allSongsById)
+                    resolveSongFromMediaItem(mediaItem, allSongsById)?.let { it to mediaItem.jamBy()?.who }
                 }
             }
+            val queue = resolved.map { it.first }
+            val jamAddedBy = resolved.map { it.second }.toImmutableList()
 
             if (requestId != lastQueueUpdateRequestId) return@launch
 
@@ -2592,7 +2661,7 @@ class PlayerViewModel @Inject constructor(
                 .toSet()
                 .toImmutableSet()
             _playerUiState.update {
-                it.copy(currentPlaybackQueue = queue.toPlaybackQueue(), userQueueSongIds = userQueueIds)
+                it.copy(currentPlaybackQueue = queue.toPlaybackQueue(), userQueueSongIds = userQueueIds, jamAddedBy = jamAddedBy)
             }
             if (queue.isNotEmpty()) {
                 _isSheetVisible.value = true
@@ -3063,6 +3132,7 @@ class PlayerViewModel @Inject constructor(
 
 
     fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+        if (playsIntoJam(startSong)) return
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -3327,7 +3397,18 @@ class PlayerViewModel @Inject constructor(
 
 
 
+    /**
+     * Mod: in a Jam as guest the phone's own player waits; a song you start goes into the Jam instead, as Add to queue
+     * does (the host looks it up in its own music). True when it did.
+     */
+    private fun playsIntoJam(song: Song): Boolean {
+        if (!jamGuest.state.value.inJam) return false
+        if (!song.isSpeakerSong) jamController.addToJam(song.asJamMatch())
+        return true
+    }
+
     private suspend fun internalPlaySongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+        if (playsIntoJam(startSong)) return
         if (songsToPlay.isEmpty()) {
             clearPreparingSongIfMatching()
             return
@@ -3409,6 +3490,7 @@ class PlayerViewModel @Inject constructor(
 
 
     private fun loadAndPlaySong(song: Song) {
+        if (playsIntoJam(song)) return
         cancelPendingFullQueuePlayback()
         beginPreparingSong(song)
         playbackStateHolder.updateStablePlayerState {
@@ -3581,6 +3663,11 @@ class PlayerViewModel @Inject constructor(
      * added them, so they play before the rest of the list. A copy that was already coming up is taken out first.
      */
     fun addSongToQueue(song: Song) {
+        // Mod: in a Jam as guest, Add to queue adds to the Jam: the host looks the song up in its own music.
+        if (jamGuest.state.value.inJam) {
+            if (!song.isSpeakerSong) jamController.addToJam(song.asJamMatch())
+            return
+        }
         mediaController?.let { controller ->
             removeUpcomingOccurrences(controller, song.id)
             controller.addMediaItem(userQueueBlockEndIndex(controller), buildPlaybackMediaItem(song, isUserQueueItem = true))
@@ -3589,6 +3676,10 @@ class PlayerViewModel @Inject constructor(
 
     /** Mod: in front of the songs you queued yourself, right after the playing song. */
     fun addSongNextToQueue(song: Song) {
+        if (jamGuest.state.value.inJam) {
+            if (!song.isSpeakerSong) jamController.addToJam(song.asJamMatch())
+            return
+        }
         mediaController?.let { controller ->
             removeUpcomingOccurrences(controller, song.id)
             val mediaItem = buildPlaybackMediaItem(song, isUserQueueItem = true)
@@ -3605,6 +3696,8 @@ class PlayerViewModel @Inject constructor(
 
     /** Mod: a swipe on a song in the queue that queues it moves it to the end of the songs you queued yourself. */
     fun queueSongFromQueueSwipe(song: Song) {
+        // Mod: the Jam's queue has no way to move a song up.
+        if (song.isJamSong) return
         // Mod: a song of a followed speaker's queue goes right after the one that plays there.
         if (song.isSpeakerSong) {
             sonosController.followPlayNext(queueFlow.value.indexOfFirst { it.id == song.id })
@@ -4593,6 +4686,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearQueueExceptCurrent() {
+        if (jamGuest.state.value.inJam) return
         if (sonosController.isFollowingSpeaker) {
             sonosController.followClearUpcoming()
             return

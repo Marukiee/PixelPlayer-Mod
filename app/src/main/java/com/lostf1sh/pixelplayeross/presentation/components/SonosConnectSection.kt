@@ -566,7 +566,7 @@ internal fun BoxScope.DeviceIconBackdrop(active: Boolean, color: Color) {
 
 /** Same look as the Cast device rows: tonal pill, rotating scallop behind the active icon. */
 @Composable
-private fun OutputRow(
+internal fun OutputRow(
     title: String,
     /** The pill under the name; null for none (a Sonos room this phone does not play on). */
     status: String?,
@@ -578,15 +578,29 @@ private fun OutputRow(
     /** Mod: what another app plays on this speaker, under its name; Spotify's bars move while it plays and sink when paused. */
     nowLine: String? = null,
     nowPlaying: Boolean = false,
-    trailing: (@Composable (Color) -> Unit)? = null
+    trailing: (@Composable (Color) -> Unit)? = null,
+    /** Mod: a person's first letter in place of the icon (a Jam's host). */
+    letter: String? = null,
+    /** Mod: a plain line under the name instead of the pill (a Jam: who and which app). */
+    subtitle: String? = null,
+    /** Mod: selected in the secondary colour, for something that runs next to the output (a Jam) rather than being it. */
+    tonal: Boolean = false
 ) {
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = when {
+            isSelected && tonal -> MaterialTheme.colorScheme.secondaryContainer
+            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        },
         animationSpec = sonosMotion.defaultEffectsSpec(),
         label = "outputRowContainer"
     )
     val onContainer by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        targetValue = when {
+            isSelected && tonal -> MaterialTheme.colorScheme.onSecondaryContainer
+            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurface
+        },
         animationSpec = sonosMotion.defaultEffectsSpec(),
         label = "outputRowContent"
     )
@@ -629,6 +643,8 @@ private fun OutputRow(
                             strokeWidth = 2.5.dp,
                             strokeCap = StrokeCap.Round
                         )
+                    } else if (letter != null) {
+                        Text(letter, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = onContainer)
                     } else {
                         Icon(icon, contentDescription = null, tint = onContainer, modifier = Modifier.size(24.dp))
                     }
@@ -665,6 +681,16 @@ private fun OutputRow(
                     ) { text ->
                         BadgeChip(text = text, icon = R.drawable.rounded_wifi_24, contentColor = onContainer)
                     }
+                }
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onContainer.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
                 }
                 var lastLine by remember { mutableStateOf(nowLine) }
                 if (nowLine != null) lastLine = nowLine
@@ -1288,12 +1314,8 @@ internal fun SonosGroupSheet(
     var selected by remember(group.id) { mutableStateOf(group.members.map { it.uuid }.toSet()) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
+    // Mod: the back gesture follows the thumb and the sheet slides away, as the connect panel (Mark).
+    FollowBackSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

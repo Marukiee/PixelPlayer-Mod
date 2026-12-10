@@ -20,6 +20,8 @@ data class PlayerUiState(
     val currentPlaybackQueue: ImmutableList<Song> = persistentListOf(),
     /** Mod: ids of the songs in the queue that you queued yourself, which play before the rest of the list. */
     val userQueueSongIds: ImmutableSet<String> = persistentSetOf(),
+    /** Mod: for each song of [currentPlaybackQueue], who added it to the Jam you host; null for your own songs. */
+    val jamAddedBy: ImmutableList<String?> = persistentListOf(),
     val currentQueueSourceName: String = "All Songs",
     val searchResults: ImmutableList<SearchResultItem> = persistentListOf(),
     val musicFolders: ImmutableList<MusicFolder> = persistentListOf(),

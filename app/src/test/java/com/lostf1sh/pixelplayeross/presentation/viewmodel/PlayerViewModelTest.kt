@@ -264,7 +264,13 @@ class PlayerViewModelTest {
                 every { followed } returns kotlinx.coroutines.flow.MutableStateFlow(null)
                 every { followedQueue } returns kotlinx.coroutines.flow.MutableStateFlow(null)
                 every { isFollowingSpeaker } returns false
-            }
+            },
+            // Mod: the Jam this phone is a guest in; none here.
+            mockk(relaxed = true) {
+                every { state } returns kotlinx.coroutines.flow.MutableStateFlow(com.lostf1sh.pixelplayeross.data.jam.JamGuest.State())
+                every { covers } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+            },
+            mockk(relaxed = true)
         )
     }
 
