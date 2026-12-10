@@ -1,3 +1,5 @@
+- Connect: het keuzemenu bij een spelende speaker heeft geen kop meer met kamer en nummer; dat staat al in de rij
+
 - Speler op afstand: een Mac of andere telefoon die meekijkt, ziet wat deze telefoon zelf speelt en de wachtrij, en kan die bedienen: springen, verder, terug, verplaatsen, weghalen, als volgende zetten en legen
 - Speler op afstand: meerdere apparaten kunnen tegelijk meekijken zonder elkaar eraf te gooien; alleen wie het afspelen overneemt is de enige
 

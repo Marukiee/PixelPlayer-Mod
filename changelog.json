@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.0-mod.56",
+    "en": {
+      "fixed": [
+        "Speaker choice menu without heading"
+      ]
+    },
+    "nl": {
+      "fixed": [
+        "Keuzemenu speaker zonder kop"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.55",
     "en": {
       "new": [

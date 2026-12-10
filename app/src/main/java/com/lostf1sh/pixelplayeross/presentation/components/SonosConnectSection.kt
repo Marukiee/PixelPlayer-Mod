@@ -303,7 +303,6 @@ internal fun SonosDeviceSection(
                                 choice = {
                                     SpeakerChoice(
                                         expanded = choiceOpen,
-                                        heading = group.shortName + " · " + (now?.song(now.source.label(context)) ?: ""),
                                         onDismiss = { choiceFor = null },
                                         onKeepPlaying = { choiceFor = null; onKeepPlaying(group) },
                                         onPlayMine = { choiceFor = null; onPlayMineHere(group) },
@@ -1474,11 +1473,11 @@ private fun barHeight(t: Float, i: Int): Float {
 /**
  * Mod: for a room that plays something else: keep that playing and follow it, or play the phone's music there. A menu
  * over the rows, as the room's other menu, so nothing moves (Mark: Spotify's lies over the list too).
+ * No heading: the row above already says the room and what plays (Mark).
  */
 @Composable
 private fun SpeakerChoice(
     expanded: Boolean,
-    heading: String,
     onDismiss: () -> Unit,
     onKeepPlaying: () -> Unit,
     onPlayMine: () -> Unit,
@@ -1487,7 +1486,6 @@ private fun SpeakerChoice(
     GrowingMenu(
         expanded = expanded,
         onDismiss = onDismiss,
-        heading = heading,
         entries = listOf(
             GrowingMenuEntry(stringResource(R.string.sonos_keep_playing), Icons.Rounded.Speaker, onKeepPlaying),
             GrowingMenuEntry(stringResource(R.string.sonos_play_mine_here), Icons.Rounded.PlayArrow, onPlayMine)
