@@ -38,7 +38,10 @@ def read_for(seconds):
                 continue
             m = json.loads(line)
             if m.get("t") == "hello":
-                print("hello from", m.get("name"), "caps", m.get("caps"))
+                # The Navidrome address only goes over paired Bluetooth, never over the network (server in hello).
+                if "server" in m:
+                    raise SystemExit("FAIL: the player sent its server address over TCP")
+                print("hello from", m.get("name"), "caps", m.get("caps"), "(no server field, right for TCP)")
             elif m.get("t") == "own_queue":
                 queue.clear()
                 queue.update(m)

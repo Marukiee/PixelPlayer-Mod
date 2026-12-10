@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.0-mod.57",
+    "en": {
+      "new": [
+        "Paired Mac gets your server address"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Gekoppelde Mac krijgt je serveradres"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.56",
     "en": {
       "fixed": [

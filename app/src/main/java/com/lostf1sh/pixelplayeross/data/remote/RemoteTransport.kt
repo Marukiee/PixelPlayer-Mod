@@ -3,6 +3,7 @@ package com.lostf1sh.pixelplayeross.data.remote
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.content.Context
@@ -200,7 +201,8 @@ class BluetoothRemoteServer(
                     val socket = server.accept() ?: break
                     val device = socket.remoteDevice
                     val name = runCatching { (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) device.alias else null) ?: device.name }.getOrNull() ?: device.address
-                    onLink(RemoteLink(socket.inputStream, socket.outputStream, socket, name, "bt:${device.address}"))
+                    val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+                    onLink(RemoteLink(socket.inputStream, socket.outputStream, socket, name, "bt:${device.address}", secureBluetooth = bonded))
                 }
             } catch (e: Exception) {
                 // Bluetooth went off, or stop() closed the socket.

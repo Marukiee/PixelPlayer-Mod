@@ -1,3 +1,5 @@
+- Speler op afstand: een gekoppelde Mac krijgt over Bluetooth het Navidrome-adres en de gebruikersnaam, nooit het wachtwoord, zodat je het adres maar een keer invult
+
 - Connect: het keuzemenu bij een spelende speaker heeft geen kop meer met kamer en nummer; dat staat al in de rij
 
 - Speler op afstand: een Mac of andere telefoon die meekijkt, ziet wat deze telefoon zelf speelt en de wachtrij, en kan die bedienen: springen, verder, terug, verplaatsen, weghalen, als volgende zetten en legen

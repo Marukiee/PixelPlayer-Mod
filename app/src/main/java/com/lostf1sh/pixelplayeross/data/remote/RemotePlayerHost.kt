@@ -14,6 +14,8 @@ import com.lostf1sh.pixelplayeross.data.database.MusicDao
 import com.lostf1sh.pixelplayeross.data.database.SongEntity
 import com.lostf1sh.pixelplayeross.data.database.SourceType
 import com.lostf1sh.pixelplayeross.data.database.toSong
+import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
+import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.service.MusicService
 import com.lostf1sh.pixelplayeross.utils.MediaItemBuilder
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -45,7 +48,9 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 class RemotePlayerHost @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val musicDao: MusicDao
+    private val musicDao: MusicDao,
+    private val navidrome: NavidromeRepository,
+    private val preferences: UserPreferencesRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -181,7 +186,10 @@ class RemotePlayerHost @Inject constructor(
         when (message.optString("t")) {
             RemoteProtocol.HELLO -> {
                 if (message.optBoolean("session")) takeOver(from, message.optString("name"))
-                from.send(RemoteProtocol.hello(RemoteTransport.ownName(context), ROLE, listOf(RemoteProtocol.CAP_OWN)))
+                val hello = RemoteProtocol.hello(RemoteTransport.ownName(context), ROLE, listOf(RemoteProtocol.CAP_OWN))
+                // Mod: the Navidrome address only goes to a paired Bluetooth controller, never over the network.
+                if (from.secureBluetooth) serverInfo()?.let { hello.put(RemoteProtocol.SERVER, it) }
+                from.send(hello)
                 ensurePlayer()
                 sendOwnQueue(from)
                 sendState()
@@ -365,6 +373,17 @@ class RemotePlayerHost @Inject constructor(
             sendOwnQueue()
         }
     }
+
+    /** Mod: the Navidrome address for the hello, while logged in to Navidrome; nothing for Jellyfin or no server. */
+    private suspend fun serverInfo(): JSONObject? = runCatching {
+        if (!navidrome.isLoggedIn) return@runCatching null
+        RemoteProtocol.serverInfo(
+            navidrome.serverUrl,
+            navidrome.username,
+            preferences.sonosHomeAddressFlow.first(),
+            preferences.sonosCoverAddressFlow.first()
+        )
+    }.getOrNull()
 
     /**
      * Sends the window of the own queue around the song that plays, to [to] or to every line; nothing while the session's

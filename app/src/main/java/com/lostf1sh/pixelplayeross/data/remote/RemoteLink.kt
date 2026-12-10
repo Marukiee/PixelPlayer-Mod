@@ -29,7 +29,12 @@ class RemoteLink(
     /** What the other side calls itself as far as the radio knows; the hello may give a better name. */
     val peerName: String,
     /** Bluetooth address or host and port: tells a reconnect it reached the same phone. */
-    val peerKey: String
+    val peerKey: String,
+    /**
+     * Mod: true only for a line taken in on the paired, encrypted Bluetooth socket (listenUsingRfcommWithServiceRecord)
+     * from a bonded device. Only such a line may hear the Navidrome address (see [RemoteProtocol.serverInfo]).
+     */
+    val secureBluetooth: Boolean = false
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 16 * 1024)

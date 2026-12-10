@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.data.remote
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -45,6 +46,37 @@ object RemoteProtocol {
     /** Controller to player: a change to the player's own queue (see [OwnCommand]). */
     const val OWN = "own"
     const val CAP_OWN = "own"
+    /** Mod: field of the player's hello with the Navidrome address, for a paired Bluetooth controller only. */
+    const val SERVER = "server"
+    private const val MAX_ADDRESS = 300
+    private const val MAX_USER = 100
+
+    /**
+     * Mod: the `server` field of the player's hello, so the address is typed in once for all apps. Only the login
+     * address, the user name and, when set, the home address for the speakers and the https cover address.
+     * Never a password, token, salt or cookie, and never an address with a login, query or fragment in it.
+     * Null when the address or the user name does not pass.
+     */
+    fun serverInfo(url: String?, user: String?, home: String?, cover: String?): JSONObject? {
+        val login = cleanAddress(url, httpsOnly = false) ?: return null
+        val name = user?.trim().orEmpty()
+        if (name.isEmpty() || name.length > MAX_USER || name.any { it.isISOControl() }) return null
+        return JSONObject().put("url", login).put("user", name).apply {
+            cleanAddress(home, httpsOnly = false)?.let { put("home", it) }
+            cleanAddress(cover, httpsOnly = true)?.let { put("cover", it) }
+        }
+    }
+
+    private fun cleanAddress(raw: String?, httpsOnly: Boolean): String? {
+        val address = raw?.trim()?.trimEnd('/').orEmpty()
+        if (address.isEmpty() || address.length > MAX_ADDRESS) return null
+        if (address.any { it.isWhitespace() || it.isISOControl() } || '@' in address) return null
+        val parsed = address.toHttpUrlOrNull() ?: return null
+        if (httpsOnly && !parsed.isHttps) return null
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+        if (parsed.query != null || parsed.fragment != null) return null
+        return address
+    }
 
     fun hello(name: String, role: String, caps: List<String> = emptyList()): JSONObject =
         JSONObject().put("t", HELLO).put("v", VERSION).put("name", name).put("role", role)
