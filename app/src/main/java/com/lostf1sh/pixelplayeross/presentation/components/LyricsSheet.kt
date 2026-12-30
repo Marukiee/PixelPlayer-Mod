@@ -14,6 +14,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.AutoScrollingText
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -345,9 +347,10 @@ fun LyricsSheet(
     val chordsViewModel: LyricsChordsViewModel = hiltViewModel()
     val chordsOn by chordsViewModel.on.collectAsStateWithLifecycle()
     val chordsAllGreen by chordsViewModel.allGreen.collectAsStateWithLifecycle()
-    val chordsSimplify by chordsViewModel.simplify.collectAsStateWithLifecycle()
     val chordEntries by chordsViewModel.entries.collectAsStateWithLifecycle()
     val chordSettings by chordsViewModel.settings.collectAsStateWithLifecycle()
+    // Simplify is kept per song (Mark, 2026-12-26).
+    val chordsSimplify = remember(currentSong, chordEntries, chordSettings) { currentSong?.let(chordsViewModel::simplify) ?: false }
     LaunchedEffect(Unit) { chordsViewModel.reload() }
     val chordSheet = remember(currentSong, chordEntries, chordSettings) { currentSong?.let(chordsViewModel::shapes) }
     // Without lyrics there is nothing to switch between: the chord sheet simply shows.
@@ -1302,7 +1305,7 @@ fun LyricsSheet(
                     onChordsChange = { chordsViewModel.setOn(it) },
                     chordsShown = chordsShown,
                     simplifyChords = chordsSimplify,
-                    onSimplifyChange = { chordsViewModel.setSimplify(it) },
+                    onSimplifyChange = { value -> chordSong?.let { chordsViewModel.setSimplify(it, value) } },
                     hasChords = chordSheet != null,
                     hasChordHistory = chordHistoryKnown,
                     onEditChords = chordSong?.let { song -> { chordEditor = song to chordsViewModel.editText(song) } },
@@ -2028,6 +2031,8 @@ fun LyricLineRow(
             val chordMeasurer = rememberTextMeasurer(cacheSize = 16)
             val textLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
             val chordHits = remember { arrayOf<List<Pair<Rect, String>>>(emptyList()) }
+            // The right edge of the line's room, from where the text starts: a chord never runs past it.
+            val chordEdge = remember { FloatArray(1) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2048,17 +2053,20 @@ fun LyricLineRow(
                     fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
                     textAlign = textAlign,
                     onTextLayout = { textLayout[0] = it },
-                    modifier = if (hasChords) Modifier.drawWithContent {
+                    modifier = if (hasChords) Modifier.onPlaced { c ->
+                        chordEdge[0] = (c.parentLayoutCoordinates?.size?.width ?: c.size.width) - c.positionInParent().x
+                    }.drawWithContent {
                         drawContent()
                         val layout = textLayout[0] ?: return@drawWithContent
                         val k = chordSpec!!.unfold()
+                        val edge = chordEdge[0].takeIf { it > 0f } ?: size.width
                         // Changed names fade from the old to the new where they stand.
                         val p = chordFade.progress.value
                         val before = chordFade.previous
                         if (before.isNotEmpty() && p < 1f) {
-                            drawChordMarks(chordMarksFor(layout, before, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = 1f - p)
+                            drawChordMarks(chordMarksFor(layout, before, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = 1f - p, edge = edge)
                         }
-                        chordHits[0] = drawChordMarks(chordMarksFor(layout, chordFade.current, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = p)
+                        chordHits[0] = drawChordMarks(chordMarksFor(layout, chordFade.current, chordMeasurer, chordStyle, chordGap), k, chordRoomFull, chordGap, chordColor, fade = p, edge = edge)
                     } else Modifier
                 )
             }

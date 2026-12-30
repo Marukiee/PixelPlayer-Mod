@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.8.0-mod.59",
+    "en": {
+      "new": [
+        "Simplify chords per song"
+      ],
+      "fixed": [
+        "Chords stay on their own word",
+        "Sung parts get chords above them",
+        "A repeated chord shows once",
+        "Chords no longer cut off",
+        "Lyrics prefer the song's own album"
+      ]
+    },
+    "nl": {
+      "new": [
+        "Akkoorden vereenvoudigen per nummer"
+      ],
+      "fixed": [
+        "Akkoorden blijven op hun eigen woord",
+        "Gezongen stukken krijgen akkoorden erboven",
+        "Herhaald akkoord staat er een keer",
+        "Akkoorden niet meer afgekapt",
+        "Songtekst kiest het eigen album"
+      ]
+    }
+  },
+  {
     "version": "0.8.0-mod.58",
     "en": {
       "new": [

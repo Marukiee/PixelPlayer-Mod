@@ -356,6 +356,48 @@ class LyricsRepositoryImplTest {
     }
 
     @Test
+    fun fetchFromRemote_prefersTheSongsOwnAlbumOverACloserLength() = runTest {
+        // Mod (2026-12-26): of the releases of the same song within the length margin, synced first, then the song's own
+        // album, then the closest length; a release a second or two closer doesn't win over the own album.
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        fun release(id: Int, album: String, duration: Double, synced: String?, plain: String? = null) = LrcLibResponse(
+            id = id,
+            name = "Harbour Song",
+            artistName = "Kestrel Bay",
+            albumName = album,
+            duration = duration,
+            plainLyrics = plain,
+            syncedLyrics = synced,
+        )
+        coEvery { lyricsDao.getLyrics(107L) } returns null
+        coEvery { apiService.searchLyrics(any(), any(), any(), any()) } returns arrayOf(
+            release(1, "Night Harbour", 185.0, "[00:01.00]From another album"),
+            release(2, "Collected Singles (Remastered)", 183.0, "[00:01.00]From the own album"),
+            release(3, "Collected Singles", 185.0, synced = null, plain = "Plain words"),
+        )
+
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            userPreferencesRepository = userPreferencesRepository(),
+        )
+        val song = testSong(
+            id = "107",
+            title = "Harbour Song",
+            artist = "Kestrel Bay",
+            duration = 185_000L,
+        ).copy(album = "Collected Singles")
+
+        val result = repository.fetchFromRemote(song)
+
+        assertThat(result.isSuccess).isTrue()
+        assertThat(result.getOrThrow().second).contains("From the own album")
+    }
+
+    @Test
     fun fetchFromRemote_doesNotTreatArtistNameInFilePathAsVariant() = runTest {
         val apiService = mockk<LrcLibApiService>(relaxed = true)
         val lyricsDao = mockk<LyricsDao>(relaxed = true)

@@ -88,6 +88,7 @@ import com.lostf1sh.pixelplayeross.data.chords.ChordSheet
 import com.lostf1sh.pixelplayeross.data.chords.ChordTimeline
 import com.lostf1sh.pixelplayeross.data.chords.Voicing
 import com.lostf1sh.pixelplayeross.data.chords.chordWords
+import com.lostf1sh.pixelplayeross.data.chords.repeated
 import com.lostf1sh.pixelplayeross.data.model.Song
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -106,8 +107,8 @@ class LyricsChordsViewModel @Inject constructor(val repository: ChordRepository)
     val settings = repository.settings
 
     fun setOn(value: Boolean) = repository.setOn(value)
-    val simplify = repository.simplify
-    fun setSimplify(value: Boolean) = repository.setSimplify(value)
+    fun simplify(song: Song) = repository.simplify(song)
+    fun setSimplify(song: Song, value: Boolean) = repository.setSimplify(song, value)
     val messages = repository.messages
     val folderLabel = repository.folderLabel
     fun setAllGreen(value: Boolean) = repository.setAllGreen(value)
@@ -195,20 +196,37 @@ internal class ChordMark(val name: String, val x: Float, val rowTop: Float, val 
 
 /**
  * Draws [marks] in the room above their rows: a chord that would overlap the one before it on the same row moves right,
- * the words never do. While the room opens ([k] below 1) the chords come down into it and fade in. Returns where each one
- * is, for taps.
+ * the words never do; the same chord right after itself is drawn once, and none runs past [edge]. While the room opens
+ * ([k] below 1) the chords come down into it and fade in. Returns where each one is, for taps.
  */
 internal fun DrawScope.drawChordMarks(
-    marks: List<ChordMark>, k: Float, roomFull: Float, gap: Float, color: Color, fade: Float = 1f,
+    marks: List<ChordMark>, k: Float, roomFull: Float, gap: Float, color: Color, fade: Float = 1f, edge: Float = size.width,
 ): List<Pair<Rect, String>> {
     if (k <= 0f || marks.isEmpty() || fade <= 0f) return emptyList()
-    val hits = ArrayList<Pair<Rect, String>>(marks.size)
+    // The same chord right after itself shows once (Mark, 2026-12-26: "1 keer is goed").
+    val hidden = repeated(marks.map { it.name })
+    val shown = marks.filterIndexed { i, _ -> !hidden[i] }
+    val xs = FloatArray(shown.size)
     var lastRow = Float.NaN
     var right = Float.NEGATIVE_INFINITY
-    for (m in marks) {
+    shown.forEachIndexed { n, m ->
         if (m.rowTop != lastRow) { lastRow = m.rowTop; right = Float.NEGATIVE_INFINITY }
-        val x = maxOf(m.x, right + gap)
-        right = x + m.text.size.width
+        xs[n] = maxOf(m.x, right + gap)
+        right = xs[n] + m.text.size.width
+    }
+    // Never over the right edge: a chord that doesn't fit moves left to the edge, and one before it only as far as they
+    // would otherwise overlap (Mark, 2026-12-26: "de am wordt daar afgekapt").
+    var limit = edge
+    var row = Float.NaN
+    for (n in shown.indices.reversed()) {
+        val m = shown[n]
+        if (m.rowTop != row) { row = m.rowTop; limit = edge }
+        if (xs[n] + m.text.size.width > limit) xs[n] = maxOf(0f, limit - m.text.size.width)
+        limit = xs[n] - gap
+    }
+    val hits = ArrayList<Pair<Rect, String>>(shown.size)
+    shown.forEachIndexed { n, m ->
+        val x = xs[n]
         // In the upper part of the room, so there is air between a chord and its word.
         val y = m.rowTop + roomFull * k - roomFull + (roomFull - m.text.size.height) * 0.3f
         drawText(m.text, color = color, topLeft = Offset(x, y), alpha = k * k * fade)
@@ -292,8 +310,12 @@ internal fun ChordSheetRow(
     onChord: (String) -> Unit,
     modifier: Modifier = Modifier,
     align: Alignment.Horizontal = Alignment.Start,
+    /** The sheet as written, every chord shown: the editor and the old versions. */
+    asWritten: Boolean = false,
 ) {
     val chordStyle = chordOverStyle(lyricStyle)
+    // The same chord right after itself shows once (Mark, 2026-12-26: "1 keer is goed").
+    val repeated = if (asWritten) List(line.parts.size) { false } else line.repeated
     val boxAlign = when (align) {
         Alignment.CenterHorizontally -> Alignment.TopCenter
         Alignment.End -> Alignment.TopEnd
@@ -318,8 +340,8 @@ internal fun ChordSheetRow(
             modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp, align),
         ) {
-            line.parts.forEach { part ->
-                part.chord?.let { name ->
+            line.parts.forEachIndexed { i, part ->
+                part.chord?.takeUnless { repeated[i] }?.let { name ->
                     androidx.compose.animation.Crossfade(name, Modifier.align(Alignment.Bottom), animationSpec = tween(240), label = "chordName") { shown ->
                         Text(shown, Modifier.clickable { onChord(shown) }, style = chordStyle, color = chordColor)
                     }
@@ -345,11 +367,14 @@ internal fun ChordSheetRow(
                 modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, align),
             ) {
-                chordWords(line.parts).forEach { word ->
+                // A repeated chord leaves its word cut where it falls, with no name over it, so the words stand where they
+                // stood with Simplify off.
+                chordWords(line.parts.mapIndexed { i, p -> if (repeated[i]) p.copy(chord = "") else p }).forEach { word ->
                     Row {
                         word.forEach { piece ->
                             Column {
-                                if (hasChords) androidx.compose.animation.Crossfade(piece.chord, animationSpec = tween(240), label = "chordName") { shown ->
+                                if (hasChords) androidx.compose.animation.Crossfade(piece.chord, animationSpec = tween(240), label = "chordName") { chord ->
+                                    val shown = chord?.takeIf { it.isNotEmpty() }
                                     Text(
                                         text = shown ?: " ",
                                         modifier = (shown?.let { name -> Modifier.clickable { onChord(name) } } ?: Modifier)

@@ -129,7 +129,10 @@ private enum class RemoteLyricsMatchMode {
 
 private data class RemoteLyricsMatch(
     val response: LrcLibResponse,
-    val score: Int
+    /** Mod: how well the title and artist match; the length and synced come after it in the order. */
+    val score: Int,
+    /** Mod: its length within the margin of an automatic pick (2% for synced, 4% for plain). */
+    val close: Boolean
 )
 
 @Singleton
@@ -592,13 +595,27 @@ class LyricsRepositoryImpl @Inject constructor(
                     mode = mode,
                     songDurationSeconds = songDurationSeconds
                 ) ?: return@mapNotNull null
-                RemoteLyricsMatch(response, score)
+                val synced = hasSyncedLyrics(response)
+                val margin = remoteDurationToleranceSeconds(songDurationSeconds, synced, RemoteLyricsMatchMode.AUTOMATIC)
+                RemoteLyricsMatch(response, score, abs(response.duration - songDurationSeconds) <= margin)
             }
+            // Mod: the same order as the companion app (2026-12-26). Of the releases of the same song within the length
+            // margin: synced first, then the song's own album, then the closest length. The length is not in the score,
+            // so a release a second closer doesn't win over the own album.
             .sortedWith(
                 compareByDescending<RemoteLyricsMatch> { it.score }
+                    .thenByDescending { it.close }
                     .thenByDescending { hasSyncedLyrics(it.response) }
+                    .thenByDescending { sameAlbum(song.album, it.response.albumName) }
                     .thenBy { abs(it.response.duration - songDurationSeconds) }
             )
+    }
+
+    /** Whether two album names are the same, compared without brackets and punctuation. */
+    private fun sameAlbum(own: String?, other: String?): Boolean {
+        fun key(name: String?) = name.orEmpty().replace(BRACKETED_QUALIFIER_REGEX, "").lowercase().filter { it.isLetterOrDigit() }
+        val wanted = key(own)
+        return wanted.isNotEmpty() && wanted == key(other)
     }
 
     private fun remoteLyricsMatchScore(
@@ -619,9 +636,8 @@ class LyricsRepositoryImpl @Inject constructor(
         val artistScore = artistMatchScore(song.displayArtist, response.artistName)
         if (!isUnknownArtist(song.displayArtist) && artistScore == null) return null
 
-        val durationScore = (durationTolerance - durationDiff).coerceAtLeast(0.0).toInt()
-        val syncedScore = if (hasSynced) 10 else 0
-        return titleScore + (artistScore ?: 0) + durationScore + syncedScore
+        // Mod: only how well the names match; length and synced decide after it (rankRemoteLyricsMatches).
+        return titleScore + (artistScore ?: 0)
     }
 
     private fun remoteDurationToleranceSeconds(

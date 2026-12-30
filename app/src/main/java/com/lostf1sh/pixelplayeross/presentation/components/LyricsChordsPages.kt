@@ -263,6 +263,7 @@ private fun SheetPreview(sheet: com.lostf1sh.pixelplayeross.data.chords.ChordShe
                     chordColor = MaterialTheme.colorScheme.primary,
                     lyricStyle = style,
                     onChord = {},
+                    asWritten = true,
                 )
             }
         }

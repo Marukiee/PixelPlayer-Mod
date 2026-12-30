@@ -149,5 +149,14 @@ class ChordLibraryTest {
         // Another app's file, as it writes it, reads the same here.
         val fromMac = PlayStates.decode("""{"device" : "Studio Laptop", "songs" : {"odile brandt trio|blue hour" : {"capo" : 4, "changed" : 1795994777920, "transpose" : 2}}}""")
         assertEquals(PlayStates.State(4, 2, 1795994777920), fromMac["odile brandt trio|blue hour"])
+        // Simplify per song (Mark, 2026-12-26): only written when on, off when missing (as every older file).
+        val simple = PlayStates.encode(mapOf("a|b" to PlayStates.State(2, 0, 7, simplify = true), "c|d" to PlayStates.State(null, 1, 8)), "X")
+        assertTrue(simple.contains("\"simplify\": true"))
+        assertEquals(1, Regex("simplify").findAll(simple).count())
+        assertEquals(PlayStates.State(2, 0, 7, simplify = true), PlayStates.decode(simple)["a|b"])
+        assertEquals(false, PlayStates.decode(simple)["c|d"]!!.simplify)
+        // Only Simplify on, the sheet's own capo and no transposition: kept through writing, reading and merging.
+        val plain = PlayStates.State(null, 0, 9, simplify = true)
+        assertEquals(plain, PlayStates.merge(listOf(PlayStates.decode(PlayStates.encode(mapOf("e|f" to plain), "X")), mapOf("e|f" to PlayStates.State(null, 0, 3))))["e|f"])
     }
 }

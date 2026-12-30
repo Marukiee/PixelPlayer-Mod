@@ -1,3 +1,10 @@
+- Akkoorden: een woord op een eigen regel staat er niet meer twee keer, en elk akkoord blijft op zijn eigen woord, ook als een deel aan het eind van de regel ervoor begint
+- Akkoorden: een gezongen intro die het blad in andere klanken schrijft, krijgt de akkoorden boven de gezongen regels in plaats van een extra regel eronder
+- Akkoorden achter het laatste woord van een regel gaan over wat daarna gezongen wordt, zoals de oh's na een refrein
+- Hetzelfde akkoord direct na zichzelf staat er maar een keer, en een akkoord loopt nooit meer over de rechterrand
+- Akkoorden vereenvoudigen geldt nu per nummer, net als capo en transponeren, en staat standaard uit
+- Songteksten van internet: bij versies die even goed passen, gaat die van het eigen album van het nummer voor
+
 - Jam: samen luisteren met vrienden op dezelfde wifi, met PixelPlayer en SpotCopy op Android en de Mac. Start een Jam in Connect bij Controls, of doe mee met een Jam in de buurt
 - Jam als host: vrienden zetten nummers in je wachtrij en een letter laat zien wie wat toevoegde; jij laat mensen binnen, haalt ze eruit en bepaalt of gasten mogen bedienen
 - Jam als gast: de speler en de wachtrij tonen wat de host speelt, zoeken laat ook de muziek van de host zien, en een nummer dat je kiest gaat de Jam in

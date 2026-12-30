@@ -34,23 +34,13 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     /** Every chord green; off (the default) the chords have the words' colour and the line playing now has them green. */
     val allGreen: StateFlow<Boolean> = _allGreen.asStateFlow()
 
-    private val _simplify = MutableStateFlow(prefs.getBoolean(KEY_SIMPLIFY, false))
-    /** Every chord made simple, as Ultimate Guitar's Simplify; remembered on this phone, the files stay as they are. */
-    val simplify: StateFlow<Boolean> = _simplify.asStateFlow()
-
-    fun setSimplify(value: Boolean) {
-        _simplify.value = value
-        prefs.edit().putBoolean(KEY_SIMPLIFY, value).apply()
-        _settings.update { it + 1 }
-    }
-
     private val _entries = MutableStateFlow<List<ChordEntry>>(emptyList())
     /** The sheets in the chords folder, read in the background. */
     val entries: StateFlow<List<ChordEntry>> = _entries.asStateFlow()
 
     private val _plays = MutableStateFlow<Map<String, PlayStates.State>>(emptyMap())
     private val _sharedPlays = MutableStateFlow<Map<String, PlayStates.State>>(emptyMap())
-    /** Bumped whenever a capo, transposition or picked shape changes, so what shows them reads them again. */
+    /** Bumped whenever a capo, transposition, Simplify or picked shape changes, so what shows them reads them again. */
     private val _settings = MutableStateFlow(0)
     val settings: StateFlow<Int> = _settings.asStateFlow()
 
@@ -254,9 +244,9 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
         )[key]
     }
 
-    private fun setPlay(song: Song, capo: Int?, transpose: Int) {
+    private fun setPlay(song: Song, capo: Int?, transpose: Int, plain: Boolean = simplify(song)) {
         val changed = maxOf(System.currentTimeMillis(), (play(song)?.changed ?: 0) + 1)
-        _plays.update { it + (songKey(song) to PlayStates.State(capo, transpose, changed)) }
+        _plays.update { it + (songKey(song) to PlayStates.State(capo, transpose, changed, plain)) }
         writePlays()
         _settings.update { it + 1 }
     }
@@ -266,9 +256,16 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     fun setCapo(song: Song, value: Int) = setPlay(song, value.coerceIn(0, 11), shift(song))
     fun setShift(song: Song, value: Int) = setPlay(song, play(song)?.capo, value.coerceIn(-11, 11))
 
+    /**
+     * Every chord of this song as its plain chord (Ultimate Guitar's Simplify), kept per song with its capo and
+     * transposition (Mark, 2026-12-26: "per nummer"); off by default. The sheet itself stays as written.
+     */
+    fun simplify(song: Song) = play(song)?.simplify ?: false
+    fun setSimplify(song: Song, value: Boolean) = setPlay(song, play(song)?.capo, shift(song), value)
+
     /** The chords to play for a song, with its capo and transposition. */
     fun shapes(song: Song): ChordSheet? = sheet(song)?.let { sheet ->
-        sheet.shapes(capo(song, sheet), shift(song)).let { if (_simplify.value) it.simplified() else it }
+        sheet.shapes(capo(song, sheet), shift(song)).let { if (simplify(song)) it.simplified() else it }
     }
 
     /** Which way of playing a chord was picked last (its place in ChordShapes.voicings), remembered on this phone. */
@@ -288,7 +285,6 @@ class ChordRepository @Inject constructor(@ApplicationContext private val contex
     private companion object {
         const val KEY_ON = "chords_on"
         const val KEY_ALL_GREEN = "chords_all_green"
-        const val KEY_SIMPLIFY = "chords_simplify"
         const val KEY_PLAY = "chord_play"
         const val KEY_SHAPES = "chord_shapes"
         const val KEY_DEVICE = "chord_device"
